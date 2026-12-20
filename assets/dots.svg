@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80">
+  <defs>
+    <linearGradient id="hat" x2=".4" y2="1">
+      <stop stop-color="#aea2ff"/><stop offset=".6" stop-color="#694dd0"/><stop offset="1" stop-color="#352477"/>
+    </linearGradient>
+    <radialGradient id="fur" cy="1" r="1">
+      <stop stop-color="#494782"/><stop offset=".8" stop-color="#17153e"/>
+    </radialGradient>
+  </defs>
+  <path d="M16 50 9 26l18 7h25l18-8-6 26q8 20-24 22Q8 72 16 50" fill="url(#fur)" stroke="#bbb7ff" stroke-width="2"/>
+  <path d="M7 43Q18 39 23 21L47 4l16 12-14-1 8 17Q83 38 70 44 38 56 7 48Z" fill="url(#hat)" stroke="#e1dcff" stroke-width="2"/>
+  <path d="M18 34Q37 36 55 26l3 7Q39 43 12 41Z" fill="#eaa353"/>
+  <path d="m37 26 3 7 7 2-6 4-1 8-5-7-7-2 6-5Z" fill="#fff6ae"/>
+  <path d="M12 48Q42 52 71 42" fill="none" stroke="#ffdf8c" stroke-width="2"/>
+  <g fill="#91ffff">
+    <ellipse cx="27" cy="57" rx="3.5" ry="5"/><ellipse cx="52" cy="56" rx="3.5" ry="5"/>
+  </g>
+  <path d="M35 61q2 4 5 0 2 4 5 0" stroke="#fff" fill="none" stroke-width="1.7"/>
+  <path fill="#ffe393" d="m68 6 2 7 7 2-7 2-2 7-2-7-6-2 6-2Z"/>
+</svg>
