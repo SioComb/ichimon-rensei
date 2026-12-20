@@ -104,95 +104,103 @@ const magic = (() => {
     clear = setTimeout(stop, 1400);
   }
 
-  // A soft fundamental and a short, bright overtone for each struck bell.
+  // Render the bells as mono PCM so a tap can start native media playback
+  // immediately, even when Safari's Web Audio context is interrupted.
   const melodies = {
     level: [60,64,67,72,76,79,84], goal: [67,71,74,79,83],
     claim: [76,79,84,88,91], step: [60,64,67,72]
   };
-  let audio, master, request = 0, last = -1, lastTap = 0;
-  const error = document.getElementById('sound-error');
-
-  // iOS can leave the old context interrupted or its clock frozen after locking.
-  // Reopen it on the next user gesture, never on a background event.
-  function release() {
-    request++;
-    const old = audio;
-    audio = master = null;
-    last = -1;
-    if (old && old.state !== 'closed') old.close().catch(()=>{});
-  }
-  window.addEventListener('pagehide', release);
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) release();
-  });
-
-  function volume(value) {
-    if (!value) {
-      release();
-      error.hidden = true;
-    } else if (master) {
-      master.gain.setTargetAtTime(value/100, audio.currentTime, .015);
+  const rate = 22050;
+  function bell(samples, hz, start, peak, tail) {
+    const offset = Math.round(start*rate);
+    const attack = .012;
+    const decay = Math.log(.0001/peak)/(tail-attack);
+    for (let i=0; i<tail*rate; i++) {
+      const t = i/rate;
+      const envelope = t<attack ? t/attack : Math.exp((t-attack)*decay);
+      samples[offset+i] += peak*envelope*Math.sin(2*Math.PI*hz*t);
     }
   }
+  function chime(kind, step, volume) {
+    const root = melodies.step[step];
+    const notes = kind==='step' ? [root,root+12] : melodies[kind];
+    const interval = kind==='claim' ? .062 : kind==='goal' ? .145 : .088;
+    const duration = Math.max(kind==='step' ? 0 : 1.35, (notes.length-1)*interval+.95);
+    const samples = new Float32Array(Math.ceil(duration*rate));
+    notes.forEach((note,i) => {
+      const hz = 440 * 2**((note-69)/12);
+      bell(samples, hz, i*interval, .24, i===notes.length-1 ? .95 : .45);
+      bell(samples, hz*2.002, i*interval, .065, .24);
+    });
+    if (kind!=='step') bell(samples,kind==='goal'?196:130.81,0,.17,1.35);
 
-  async function play(kind, value, step=0) {
-    if (!value) return;
-    // A stalled clock would otherwise suppress every later tap as a double tap.
-    const stalled = audio?.state === 'running' && audio.currentTime === last && performance.now()-lastTap > 300;
-    if (stalled || audio?.state === 'closed' || audio?.state === 'interrupted') release();
-    const id = ++request;
-    const failed = () => {
-      if (id !== request) return;
-      release();
+    // iOS controls media element volume at the device level. Apply the
+    // user's slider to the samples themselves so it works there too.
+    const pcm = new Int16Array(samples.length);
+    for (let i=0; i<samples.length; i++) {
+      pcm[i] = Math.round(32767*Math.max(-1,Math.min(1,samples[i]*volume/100)));
+    }
+    const size = pcm.byteLength;
+    return new Blob([
+      'RIFF',new Uint32Array([36+size]),'WAVEfmt ',new Uint32Array([16]),
+      new Uint16Array([1,1]),new Uint32Array([rate,rate*2]),
+      new Uint16Array([2,16]),'data',new Uint32Array([size]),pcm
+    ], {type:'audio/wav'});
+  }
+
+  const player = document.getElementById('chime');
+  const error = document.getElementById('sound-error');
+  const test = document.getElementById('test-sound');
+  const clips = new Map();
+  let request = 0, timeout, output = 0;
+
+  function stopSound() {
+    request++;
+    clearTimeout(timeout);
+    player.pause();
+    test.removeAttribute('aria-busy');
+  }
+  function volume(value) {
+    if (output===value) return;
+    stopSound();
+    output = value;
+    error.hidden = true;
+    player.removeAttribute('src');
+    for (const url of clips.values()) URL.revokeObjectURL(url);
+    clips.clear();
+  }
+  window.addEventListener('pagehide', stopSound);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopSound();
+  });
+  player.onended = stopSound;
+
+  function play(kind, step=0) {
+    if (!output || document.hidden) return;
+    stopSound();
+    const id = request;
+    const preview = kind==='test';
+    if (preview) kind = 'goal';
+    const key = kind==='step' ? kind+step : kind;
+    function failed() {
+      if (id!==request) return;
+      stopSound();
       error.hidden = false;
-    };
-    let timeout;
+    }
     try {
-      if (!audio) {
-        audio = new (window.AudioContext || window.webkitAudioContext)();
-        master = audio.createGain();
-        master.gain.value = value/100;
-        master.connect(audio.destination);
-      }
-      if (audio.state !== 'running') {
-        // Safari may keep resume() pending during an interruption.
-        timeout = setTimeout(failed, 1500);
-        await audio.resume();
-        if (id !== request) return;
-        if (audio.state !== 'running') return failed();
-        last = -1;
-      }
+      if (!clips.has(key)) clips.set(key,URL.createObjectURL(chime(kind,step,output)));
       error.hidden = true;
-      const now = audio.currentTime;
-      if (kind==='step' && now-last < .09) return;
-      last = now;
-      lastTap = performance.now();
-      const root = melodies.step[step];
-      const notes = kind==='step' ? [root,root+12] : melodies[kind];
-      notes.forEach((note,i) => {
-        const start = now + i*(kind==='claim' ? .062 : .088);
-        const hz = 440 * 2**((note-69)/12);
-        const tail = i===notes.length-1 ? .95 : .45;
-        bell(hz, start, .14, tail);
-        bell(hz*2.002, start, .043, .24);
-      });
-      if (kind!=='step') bell(kind==='goal'?196:130.81,now,.17,1.35);
+      player.src = clips.get(key);
+      timeout = setTimeout(failed, 3000);
+      // Keep play() in the tap handler; do not await a fetch or audio setup.
+      player.play().then(() => {
+        if (id!==request) return;
+        clearTimeout(timeout);
+        if (preview) test.setAttribute('aria-busy','true');
+      }, failed);
     } catch {
       failed();
-    } finally {
-      clearTimeout(timeout);
     }
   }
-  function bell(hz, start, gain, tail) {
-    const tone = audio.createOscillator();
-    const envelope = audio.createGain();
-    tone.frequency.value = hz;
-    envelope.gain.setValueAtTime(0,start);
-    envelope.gain.linearRampToValueAtTime(gain,start+.012);
-    envelope.gain.exponentialRampToValueAtTime(.0001,start+tail);
-    tone.connect(envelope).connect(master);
-    tone.start(start);
-    tone.stop(start+tail);
-  }
-  return {evolve, flash, stop, play, volume, release};
+  return {evolve, flash, stop, play, volume};
 })();

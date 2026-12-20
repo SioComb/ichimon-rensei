@@ -111,7 +111,7 @@ function updateSound() {
   magic.volume(on ? Number(volume.value) : 0);
 }
 function play(kind) {
-  if (sound) magic.play(kind,Number(volume.value),(entries.length+4)%5);
+  if (sound) magic.play(kind,(entries.length+4)%5);
 }
 function celebrate(kind) {
   play(kind);
@@ -127,10 +127,7 @@ get('sound').onclick = () => {
   updateSound();
   play('step');
 };
-get('test-sound').onclick = () => {
-  magic.release();
-  play('step');
-};
+get('test-sound').onclick = () => play('test');
 volume.oninput = () => {
   sound = Number(volume.value)>0;
   save('-sound',sound?'on':'off');

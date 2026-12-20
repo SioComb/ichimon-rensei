@@ -235,6 +235,8 @@ dialog button, input[type=number], input[type=text], #custom {
   background: #091635;
 }
 input { accent-color: var(--ice); min-height: 42px }
+#test-sound[aria-busy=true] { color: var(--ice); border-color: var(--ice) }
+#test-sound[aria-busy=true]::after { content: "♫ 試聴中"; font-size: 14px }
 #reduce { width: 22px; margin: 0 }
 #target { width: 100px; text-align: right }
 #custom { width: 100% }

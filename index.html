@@ -9,9 +9,9 @@
   <link rel="icon" type="image/png" sizes="32x32" href="assets/icon-32.png">
   <link rel="manifest" href="site.webmanifest">
   <title>一問錬成 | Python実践試験</title>
-  <link rel="stylesheet" href="style.css">
-  <script src="magic.js?v=2" defer></script>
-  <script src="study.js?v=2" defer></script>
+  <link rel="stylesheet" href="style.css?v=3">
+  <script src="magic.js?v=3" defer></script>
+  <script src="study.js?v=3" defer></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -38,6 +38,7 @@
       <path d="m3 21 1.2-5L17 3.2q1-1 2 0L21 5q1 1 0 2L8 20zM14.5 5.5l4 4"/>
     </symbol>
   </svg>
+  <audio id="chime" preload="auto"></audio>
   <div id="dust" aria-hidden="true"></div>
   <header>
     <div class="brand">
@@ -145,7 +146,7 @@
     <p>1問につき 10 XP。累計5問ごとに魔法陣が進化。ごほうびは受け取ったら何度でも再設定できるで。</p>
     <label class="row">音量 <input type="range" id="volume" min="0" max="100" value="60"></label>
     <button id="test-sound" type="button">効果音をテスト</button>
-    <p id="sound-error" role="status" hidden>音声を開始できませんでした。もう一度テストしてください。</p>
+    <p id="sound-error" role="status" hidden>効果音を再生できませんでした。もう一度「効果音をテスト」を押してください。</p>
     <label class="row">動きを控えめにする <input type="checkbox" id="reduce"></label>
     <p>学習記録はこのブラウザだけに保存。日本時間の午前0時に今日の問題数とごほうびの進捗がリセットされます。</p>
     <div class="actions">
