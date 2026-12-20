@@ -4,10 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-title" content="一問錬成">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/icon-32.png">
+  <link rel="manifest" href="site.webmanifest">
   <title>一問錬成 | Python実践試験</title>
   <link rel="stylesheet" href="style.css">
-  <script src="magic.js" defer></script>
-  <script src="study.js" defer></script>
+  <script src="magic.js?v=2" defer></script>
+  <script src="study.js?v=2" defer></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -140,6 +144,8 @@
     <p>Python の練習問題を解いたら「1問やった」を押そう。間違えても、解説を読んで納得したら OK！</p>
     <p>1問につき 10 XP。累計5問ごとに魔法陣が進化。ごほうびは受け取ったら何度でも再設定できるで。</p>
     <label class="row">音量 <input type="range" id="volume" min="0" max="100" value="60"></label>
+    <button id="test-sound" type="button">効果音をテスト</button>
+    <p id="sound-error" role="status" hidden>音声を開始できませんでした。もう一度テストしてください。</p>
     <label class="row">動きを控えめにする <input type="checkbox" id="reduce"></label>
     <p>学習記録はこのブラウザだけに保存。日本時間の午前0時に今日の問題数とごほうびの進捗がリセットされます。</p>
     <div class="actions">

@@ -109,23 +109,64 @@ const magic = (() => {
     level: [60,64,67,72,76,79,84], goal: [67,71,74,79,83],
     claim: [76,79,84,88,91], step: [60,64,67,72]
   };
-  let audio, master, last = -1;
-  function volume(value) {
-    if (master) master.gain.setTargetAtTime(value/100, audio.currentTime, .015);
+  let audio, master, request = 0, last = -1, lastTap = 0;
+  const error = document.getElementById('sound-error');
+
+  // iOS can leave the old context interrupted or its clock frozen after locking.
+  // Reopen it on the next user gesture, never on a background event.
+  function release() {
+    request++;
+    const old = audio;
+    audio = master = null;
+    last = -1;
+    if (old && old.state !== 'closed') old.close().catch(()=>{});
   }
-  function play(kind, value, step=0) {
+  window.addEventListener('pagehide', release);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) release();
+  });
+
+  function volume(value) {
+    if (!value) {
+      release();
+      error.hidden = true;
+    } else if (master) {
+      master.gain.setTargetAtTime(value/100, audio.currentTime, .015);
+    }
+  }
+
+  async function play(kind, value, step=0) {
     if (!value) return;
+    // A stalled clock would otherwise suppress every later tap as a double tap.
+    const stalled = audio?.state === 'running' && audio.currentTime === last && performance.now()-lastTap > 300;
+    if (stalled || audio?.state === 'closed' || audio?.state === 'interrupted') release();
+    const id = ++request;
+    const failed = () => {
+      if (id !== request) return;
+      release();
+      error.hidden = false;
+    };
+    let timeout;
     try {
-      audio ??= new (window.AudioContext || window.webkitAudioContext)();
-      if (!master) {
+      if (!audio) {
+        audio = new (window.AudioContext || window.webkitAudioContext)();
         master = audio.createGain();
+        master.gain.value = value/100;
         master.connect(audio.destination);
       }
-      if (audio.state === 'suspended') audio.resume().catch(()=>{});
-      volume(value);
+      if (audio.state !== 'running') {
+        // Safari may keep resume() pending during an interruption.
+        timeout = setTimeout(failed, 1500);
+        await audio.resume();
+        if (id !== request) return;
+        if (audio.state !== 'running') return failed();
+        last = -1;
+      }
+      error.hidden = true;
       const now = audio.currentTime;
       if (kind==='step' && now-last < .09) return;
       last = now;
+      lastTap = performance.now();
       const root = melodies.step[step];
       const notes = kind==='step' ? [root,root+12] : melodies[kind];
       notes.forEach((note,i) => {
@@ -136,7 +177,11 @@ const magic = (() => {
         bell(hz*2.002, start, .043, .24);
       });
       if (kind!=='step') bell(kind==='goal'?196:130.81,now,.17,1.35);
-    } catch { /* Sound is optional on browsers without Web Audio. */ }
+    } catch {
+      failed();
+    } finally {
+      clearTimeout(timeout);
+    }
   }
   function bell(hz, start, gain, tail) {
     const tone = audio.createOscillator();
@@ -149,5 +194,5 @@ const magic = (() => {
     tone.start(start);
     tone.stop(start+tail);
   }
-  return {evolve, flash, stop, play, volume};
+  return {evolve, flash, stop, play, volume, release};
 })();

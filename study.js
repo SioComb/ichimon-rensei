@@ -105,14 +105,17 @@ function updateSound() {
   button.setAttribute('aria-pressed',on);
   button.querySelector('use').setAttribute('href',on?'#speaker':'#mute');
   button.title = on ? 'サウンドをオフにする' : 'サウンドをオンにする';
+  const test = get('test-sound');
+  test.disabled = !on;
+  test.textContent = on ? '効果音をテスト' : 'サウンドはオフです';
   magic.volume(on ? Number(volume.value) : 0);
 }
 function play(kind) {
   if (sound) magic.play(kind,Number(volume.value),(entries.length+4)%5);
 }
 function celebrate(kind) {
-  magic.flash(kind);
   play(kind);
+  magic.flash(kind);
 }
 get('sound').onclick = () => {
   sound = !sound || Number(volume.value)===0;
@@ -122,6 +125,10 @@ get('sound').onclick = () => {
   }
   save('-sound',sound?'on':'off');
   updateSound();
+  play('step');
+};
+get('test-sound').onclick = () => {
+  magic.release();
   play('step');
 };
 volume.oninput = () => {
