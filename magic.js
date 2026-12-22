@@ -17,11 +17,56 @@ const magic = (() => {
     <path fill="#fff" opacity=".8" stroke="none" d="M0-188V-165H-8Z"/>
     <path fill="#2444bf" stroke="none" d="M0-150V-165H8Z"/>`;
   const colors = ['#64eaff','#65ffcf','#bc96ff','#ff99cf','#ffda71','#98faff'];
+  // Milestones persist independently of the repeating rune and colour cycles.
+  function regalia(level) {
+    const mirror = path => path + '<g transform="scale(-1 1)">'+path+'</g>';
+    const ornaments = [];
+    if (level>=10) ornaments.push(repeat(4, () => `
+      <g transform="rotate(45)" stroke="url(#gold)" stroke-width="1.8">
+        <path d="M0-249 8-219 30-214 0-183-30-214-8-219Z" fill="#192465"/>
+        <path d="M0-242 5-216 21-213 5-209 0-193-5-209-21-213-5-216Z" stroke="white" fill="currentColor"/>
+        <path d="M-38-204Q0-233 38-204M-38-204Q0-191 38-204"/>
+      </g>`));
+    if (level>=50) {
+      const wing = `<g stroke="#ffe5a1" stroke-width="1.4" fill="url(#feather)">
+        <path d="M168-74Q217-98 237-165Q240-93 178-47Z"/>
+        <path d="M173-54Q221-75 247-128Q239-62 182-31Z"/>
+        <path d="M180-36Q222-49 248-90Q242-43 183-13Z"/>
+        <path d="M187-17Q221-31 239-51Q228-13 186 2Z"/>
+        <path d="M182-4Q199-18 231-19Q208 5 181 14Z"/>
+        <path d="M179-68Q194-63 213-92Q213-33 184-27Z" fill="#151c59"/>
+        <path d="M192-52 206-74 201-48 192-40Z" fill="currentColor"/>
+      </g>`;
+      ornaments.push(mirror(wing));
+      if (level>=500) ornaments.push(mirror('<g transform="scale(1 -1)">'+wing+'</g>'));
+    }
+    if (level>=100) ornaments.unshift(`<g stroke="#afcaff">
+      ${repeat(2,()=>'<g transform="rotate(22)"><ellipse rx="243" ry="151"/><circle cx="243" r="6" fill="url(#gold)"/></g>')}
+      <g class="wheel reverse">${orbit(216,1,'1 7')}${repeat(5,()=>'<circle cy="-216" r="5" fill="#ffffdd"/>')}</g>
+    </g>`);
+    if (level>=500) ornaments.push(repeat(2,()=>`
+      <g stroke="#ffefae" stroke-width="1.7" fill="#311957">
+        <path d="M-113-181Q0-261 113-181Q0-235-113-181Z" fill="url(#gold)"/>
+        ${mirror('<path d="M32-193 47-233 54-200 86-218 69-187Z"/><path d="M45-201 47-222 51-202Z" fill="white"/>')}
+      </g>`));
+    if (level>=999) {
+      ornaments.unshift('<g class="wheel" stroke="none" fill="url(#gold)">'+
+        repeat(60,i=>'<path opacity=".65" d="M-4-191 0-'+(i%2 ? 230 : 248)+' 4-191Z"/>')+'</g>');
+      ornaments.push(repeat(2,()=>`<path stroke="#fff7c2" stroke-width="2" fill="url(#gold)"
+        d="M0-253 12-226 34-222 12-212 0-185-12-212-34-222-12-226Z"/>
+        <path fill="#812161" stroke="#fff" d="M0-241 7-222 0-204-7-222Z"/>`));
+    }
+    return ornaments.join('');
+  }
   let previousLevel;
   function evolve(level) {
     if (level === previousLevel) return;
     previousLevel = level;
-    const color = colors[(level-1) % colors.length];
+    const color = level>=999 ? ['#ffe184','#fffacd','#ffbf70'][(level-999)%3] : colors[(level-1) % colors.length];
+    sigil.classList.toggle('winged',level>=50);
+    sigil.classList.toggle('cosmic',level>=100);
+    sigil.classList.toggle('celestial',level>=500);
+    sigil.classList.toggle('divine',level>=999);
     sigil.style.setProperty('--ice', color);
     // Unlock one layer at a time, then grow a new crown of stars every six levels.
     const layers = [
@@ -38,12 +83,17 @@ const magic = (() => {
         <linearGradient id="gold" x2="0%" y2="100%">
           <stop stop-color="#fff7ca"/><stop offset=".5" stop-color="#ffbb54"/><stop offset="1" stop-color="#fff2ad"/>
         </linearGradient>
+        <linearGradient id="feather" x2="70%" y2="85%">
+          <stop stop-color="#fff"/><stop offset=".37" stop-color="#fff7ce"/>
+          <stop offset=".7" stop-color="${color}"/><stop offset="1" stop-color="#422daa"/>
+        </linearGradient>
         <radialGradient id="aura">
           <stop offset=".5" stop-color="#061136" stop-opacity=".3"/>
           <stop offset=".83" stop-color="${color}" stop-opacity=".2"/>
           <stop offset="1" stop-color="${color}" stop-opacity="0"/>
         </radialGradient>
       </defs>
+      <g class="shine">${regalia(level)}</g>
       <circle r="204" fill="url(#aura)" stroke="none"/>
       <g class="shine">
         ${orbit(179,1.4)}${orbit(174,2)}${orbit(153,1.5)}${orbit(148)}

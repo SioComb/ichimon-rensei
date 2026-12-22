@@ -4,7 +4,7 @@ const clock = new Intl.DateTimeFormat('sv-SE', {
   timeZone:'Asia/Tokyo', year:'numeric', month:'2-digit', day:'2-digit'
 });
 const day = () => clock.format(new Date());
-const ideas = { tea:'好きな飲み物', video:'好きな動画を1本', break:'気兼ねなく5分休憩', snack:'おやつタイム' };
+const ideas = Object.fromEntries(['tea','video','break','snack'].map((id,i)=>[id,Bandit.defaults[i]]));
 
 function read(suffix, fallback) {
   try {
@@ -35,6 +35,9 @@ function readMission(old) {
   // Older versions stored a preset key and a claim date, without a round offset.
   return {
     date,
+    auto: old.auto===true,
+    plan: old.auto && old.date===date ? old.plan : null,
+    lab: Bandit.read(old.lab),
     target: Number.isInteger(old.target) && old.target>=1 && old.target<=999 ? old.target : 3,
     name: (typeof old.name==='string' && old.name.trim().slice(0,48)) ||
           (Object.hasOwn(ideas, old.prize) ? ideas[old.prize] : ideas.tea),
@@ -49,7 +52,9 @@ function readMission(old) {
 const previousMission = load('-mission', {});
 let mission = readMission(previousMission);
 function saveMission() { save('-mission', JSON.stringify(mission)); }
-if (previousMission.claimedOn===date) saveMission();
+if (!previousMission.lab) Bandit.remember(mission.lab,mission.name);
+if (mission.auto && previousMission.date!==date) startDay();
+else if (previousMission.claimedOn===date) saveMission();
 function record() { save('', JSON.stringify(entries)); }
 const progress = () => Math.max(0,today()-mission.start);
 function correctionHint() {
@@ -71,7 +76,7 @@ function draw() {
   [...get('pips').children].forEach((el,i)=>el.classList.toggle('lit',i<count%5));
   magic.evolve(level);
   get('undo').disabled = !today();
-  get('reset').disabled = !count && !mission.claimed && !mission.start && !mission.peak;
+  get('reset').disabled = !count && !mission.claimed && !mission.start && !mission.peak && !mission.lab.trials.length;
   const done = mission.claimed;
   const ready = earned();
   const value = done ? mission.target : Math.min(progress(),mission.target);
@@ -87,6 +92,7 @@ function draw() {
   get('claim').hidden = !ready;
   get('again').hidden = !done;
   get('edit').hidden = done;
+  drawModes();
 }
 
 function greeting() {
@@ -97,11 +103,12 @@ function greeting() {
 function checkDay() {
   if (date===day()) return;
   date = day();
-  Object.assign(mission, {date, start:0, peak:0, claimed:false});
-  saveMission();
+  startDay();
   draw();
   greeting();
   if (get('editor').open) updateEditor();
+  if (get('proposal').open) openProposal();
+  if (get('lab').open) renderLab();
 }
 function watchMidnight() {
   checkDay();
@@ -113,10 +120,14 @@ function syncStudy() {
   if (!get('storage').hidden) return;
   date = day();
   entries = readEntries();
-  mission = readMission(load('-mission', {}));
+  const saved = load('-mission', {});
+  mission = readMission(saved);
+  if (mission.auto && saved.date!==date) startDay();
   draw();
   greeting();
   if (get('editor').open) updateEditor();
+  if (get('proposal').open) openProposal();
+  if (get('lab').open) renderLab();
 }
 window.addEventListener('storage', event => {
   if (event.key===key || event.key===key+'-mission') syncStudy();
@@ -125,7 +136,6 @@ window.addEventListener('pageshow', event => {
   if (event.persisted) syncStudy();
 });
 window.addEventListener('focus', checkDay);
-document.addEventListener('visibilitychange', checkDay);
 watchMidnight();
 
 let sound = read('-sound','on')!=='off';
@@ -194,8 +204,11 @@ const praise = [
 get('add').onclick = () => {
   checkDay();
   const restored = today()<mission.peak;
+  if (mission.auto && mission.claimed && !restored) nextPlan();
   entries.push(date);
+  Bandit.answer(mission.lab,entries.length,Date.now());
   record();
+  saveMission();
   draw();
   if (restored) {
     note(earned() ? '未受け取りのごほうびがあるで！' :
@@ -221,6 +234,7 @@ get('undo').onclick = () => {
   if (index<0) return;
   // Remember the count before undo so re-entering it cannot replay a milestone.
   mission.peak = Math.max(mission.peak,today());
+  Bandit.undo(mission.lab,entries.length);
   saveMission();
   entries.splice(index,1);
   record();
@@ -232,6 +246,9 @@ get('undo').onclick = () => {
 get('claim').onclick = () => {
   checkDay();
   if (!earned()) return;
+  // An answer undone before the claim cannot count as a new return.
+  const highWater = entries.length + Math.max(0,mission.peak-today());
+  Bandit.claim(mission.lab,mission,situation(),highWater,Date.now());
   mission.claimed = true;
   // Reserve the completed questions. Extra work goes toward the next round.
   mission.start += mission.target;
@@ -264,12 +281,17 @@ for (const b of get('goals').children) b.onclick = () => { target.value=parseInt
 for (const b of get('ideas').children) b.onclick = () => { custom.value=b.textContent; updateEditor(); };
 target.oninput = custom.oninput = updateEditor;
 get('edit').onclick = get('again').onclick = () => {
+  if (mission.auto) openProposal();
+  else openManual();
+};
+get('manual').onclick = openManual;
+function openManual() {
   checkDay();
   custom.value = mission.name;
   target.value = mission.target;
   updateEditor();
   editor.showModal();
-};
+}
 get('reward-form').onsubmit = event => {
   event.preventDefault();
   checkDay();
@@ -278,14 +300,11 @@ get('reward-form').onsubmit = event => {
   mission.name = custom.value.trim();
   mission.target = target.valueAsNumber;
   mission.claimed = false;
-  saveMission();
+  mission.auto = false;
+  mission.plan = null;
+  Bandit.remember(mission.lab,mission.name);
   editor.close();
-  draw();
-  if (earned()) {
-    note('目標達成！ ごほうび解放や！');
-    if (!wasEarned) celebrate('goal');
-  } else note('あと'+(mission.start+mission.target-today())+'問でごほうびやで！');
-  get('add').focus();
+  commitGoal(wasEarned);
 };
 
 for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
@@ -295,6 +314,9 @@ get('erase').onclick = () => {
   get('confirm').close();
   get('options').close();
   entries = [];
+  mission.lab = Bandit.read();
+  mission.auto = false;
+  mission.plan = null;
   mission.start = 0;
   mission.peak = 0;
   mission.claimed = false;
@@ -306,5 +328,321 @@ get('erase').onclick = () => {
   note('リセットしたで。また1問からいこか。');
   get('add').focus();
 };
+
+// All learning state lives in the same local record as the reward it describes.
+function situation(mood=0, now=Date.now()) {
+  const count = today();
+  const previousDay = count ? null : entries.at(-1);
+  return Bandit.context(mission.lab, count, previousDay, now, mood);
+}
+function applyPlan(plan) {
+  mission.auto = true;
+  mission.plan = plan;
+  mission.target = plan.target;
+  mission.name = plan.name;
+  mission.claimed = false;
+}
+function nextPlan() {
+  applyPlan(Bandit.suggest(mission.lab,situation(),Date.now()));
+}
+function startDay() {
+  Object.assign(mission, {date,start:0,peak:0,claimed:false,plan:null});
+  if (mission.auto) nextPlan();
+  saveMission();
+}
+
+function button(label, action) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = label;
+  b.onclick = action;
+  return b;
+}
+function element(tag, text, className) {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  if (className) el.className = className;
+  return el;
+}
+function setPressed(parent, value) {
+  [...parent.children].forEach((b,i)=>b.setAttribute('aria-pressed',i===value));
+}
+function addRating(parent, t) {
+  parent.replaceChildren();
+  ['いまいち','ふつう','最高！'].forEach((text,i)=>{
+    parent.append(button(text,()=>{
+      t.rating = t.rating===i/2 ? null : i/2;
+      setPressed(parent, t.rating==null ? -1 : i);
+      saveMission();
+      if (get('lab').open) {
+        renderAnalysis();
+        renderFeedback();
+      } else {
+        note(t.rating==null ? '評価を取り消したで。' : '覚えたで！ 次の参考にするな。');
+      }
+    }));
+  });
+  setPressed(parent,t.rating==null ? -1 : t.rating*2);
+}
+function renderFeedback() {
+  const t = mission.lab.trials.at(-1);
+  const visible = mission.claimed && t;
+  get('feedback').hidden = !visible;
+  if (!visible) return;
+  addRating(get('rating'), t);
+  get('intent').hidden = !!t.back;
+  get('rest').setAttribute('aria-pressed',!!t.rest);
+  get('finish').setAttribute('aria-pressed',!!t.finished);
+  get('intent-note').textContent = t.finished ? '今日はお疲れさま！ 再開率には含めへんで。' :
+    t.rest ? 'ゆっくり休んでな。戻らなくても大丈夫。' :
+    mission.auto ? '次の1問で新しい目標を自動設定します。' : '';
+}
+function drawModes() {
+  get('auto').setAttribute('aria-pressed',mission.auto);
+  get('manual').setAttribute('aria-pressed',!mission.auto);
+  get('again').textContent = mission.auto ? '次の提案を見る' : '次のごほうびを設定';
+  const reason = get('decision');
+  reason.hidden = !mission.plan || mission.claimed;
+  if (!reason.hidden) {
+    get('decision-label').textContent = 'Dots の判断 · '+mission.plan.strategy;
+    get('decision-text').textContent = mission.plan.reason;
+  } else {
+    reason.open = false;
+    get('decision-text').textContent = '';
+  }
+  updateBreakTip();
+  renderFeedback();
+}
+function updateBreakTip() {
+  get('break-tip').hidden = mission.claimed || !situation().long;
+}
+// Time can cross the break or observation threshold with the page left open.
+function refreshTiming() {
+  if (document.hidden) return;
+  checkDay();
+  updateBreakTip();
+  if (get('lab').open) {
+    renderAnalysis();
+    const recent = mission.lab.trials.slice(-10).reverse();
+    [...get('trials').children].forEach((el,i)=>{
+      el.querySelector('small').textContent = trialLabel(recent[i]);
+    });
+  }
+}
+setInterval(refreshTiming,30000);
+document.addEventListener('visibilitychange',refreshTiming);
+function pauseStudy(intent) {
+  checkDay();
+  const lab = mission.lab;
+  const t = lab.trials.at(-1);
+  const now = Date.now();
+  let enabled = true;
+  if (t && !t.back && (mission.claimed || now-t.at<Bandit.windowMs)) {
+    enabled = !mission.claimed || !t[intent];
+    if (!t.rest && !t.finished) t.previousPause = lab.pause;
+    t.rest = t.finished = false;
+    t[intent] = enabled;
+  }
+  lab.pause = enabled ? now : t.previousPause || 0;
+  saveMission();
+  draw();
+  note(!enabled ? '取り消したで。' : t?.finished ? 'お疲れさま！ 今日はここまでやね。' : '休憩も大事やで。続きはいつでも。');
+}
+get('rest').onclick = get('pause-now').onclick = () => pauseStudy('rest');
+get('finish').onclick = () => pauseStudy('finished');
+
+const proposal = get('proposal');
+let draft, suggestion, mood;
+function refreshProposal(alternate=false) {
+  const now = Date.now();
+  const ctx = situation(mood,now);
+  suggestion = Bandit.suggest(draft,ctx,now,Math.random,alternate ? suggestion : null);
+  setPressed(get('mood'),mood);
+  get('situation').textContent = Bandit.slots[ctx.slot]+'の提案';
+  get('strategy').textContent = suggestion.strategy;
+  get('offer-count').textContent = suggestion.target+'問で';
+  get('offer-prize').textContent = suggestion.name;
+  get('reason').textContent = suggestion.reason;
+  const left = mission.start + suggestion.target - today();
+  get('proposal-hint').textContent = correctionHint() || (left<=0 ?
+    '今の記録で達成済み。決定後すぐに受け取れます。' : progress() ?
+    progress()+'問を引き継いで、あと'+left+'問。' : '次の1問からスタート。');
+  get('another').disabled = Bandit.pool(draft).length<2;
+}
+function renderPool() {
+  const box = get('candidates');
+  box.replaceChildren();
+  const enabled = Bandit.pool(draft);
+  for (const name of [...Bandit.defaults,...draft.custom]) {
+    const label = element('label','');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = enabled.includes(name);
+    input.onchange = () => {
+      const inputs = [...box.querySelectorAll('input')];
+      if (!inputs.some(i=>i.checked)) input.checked = true;
+      draft.excluded = inputs.filter(i=>!i.checked).map(i=>i.parentElement.textContent);
+      refreshProposal();
+    };
+    label.append(input,document.createTextNode(name));
+    box.append(label);
+  }
+}
+function openProposal() {
+  checkDay();
+  draft = Bandit.read(mission.lab);
+  mood = 0;
+  get('candidate').value = '';
+  get('pool').open = false;
+  renderPool();
+  refreshProposal();
+  if (!proposal.open) proposal.showModal();
+  proposal.scrollTop = 0;
+}
+Bandit.moods.forEach((text,i)=>{
+  get('mood').append(button(text,()=>{ mood=i; refreshProposal(); }));
+});
+get('new-candidate').onsubmit = event => {
+  event.preventDefault();
+  const name = get('candidate').value.trim();
+  if (!name) return;
+  Bandit.remember(draft,name);
+  draft.excluded = draft.excluded.filter(n=>n!==name);
+  get('candidate').value = '';
+  renderPool();
+  refreshProposal();
+};
+get('another').onclick = ()=>refreshProposal(true);
+get('auto').onclick = openProposal;
+get('accept').onclick = () => {
+  if (date!==day()) { checkDay(); return; }
+  const wasEarned = earned();
+  mission.lab.custom = draft.custom;
+  mission.lab.excluded = draft.excluded;
+  applyPlan(suggestion);
+  proposal.close();
+  commitGoal(wasEarned);
+};
+function commitGoal(wasEarned) {
+  saveMission();
+  draw();
+  if (earned()) {
+    note('目標達成！ ごほうび解放や！');
+    if (!wasEarned) celebrate('goal');
+  } else note('あと'+(mission.start+mission.target-today())+'問でごほうびやで！');
+  get('add').focus();
+}
+
+// Experiment view. Recompute scores from the bounded history so an undo or
+// changed rating also retracts its contribution to subsequent suggestions.
+let group = 'name';
+const percent = value => value===null ? '—' : value+'%';
+function groupStats(rows,field) {
+  const buckets = new Map();
+  for (const t of rows) {
+    if (t[field]===undefined) continue;
+    if (!buckets.has(t[field])) buckets.set(t[field],[]);
+    buckets.get(t[field]).push(t);
+  }
+  return [...buckets].map(([id,data])=>({id,...Bandit.summary(data)}));
+}
+function groupLabel(id) {
+  if (group==='slot') return Bandit.slots[id];
+  if (group==='mood') return Bandit.moods[id] || '未指定';
+  return group==='target' ? id+'問' : id;
+}
+function describe(rows, plan) {
+  const learned = rows.filter(t=>t.value!==null).length;
+  if (learned<3) return 'あと'+(3-learned)+'件の評価か再開結果で、提案の学習を始めるで。';
+  const ranked = groupStats(rows,'name').filter(r=>r.tracked>=2).sort((a,b)=>b.rate-a.rate);
+  const best = ranked[0], last = ranked.at(-1);
+  if (best && best.rate-last.rate>=25)
+    return '「'+last.id+'」の後は再開率'+last.rate+'%。「'+best.id+'」の後は'+best.rate+'%やで。';
+  const time = groupStats(rows,'slot').filter(r=>r.tracked>=2).sort((a,b)=>b.rate-a.rate)[0];
+  if (time) return Bandit.slots[time.id]+'の再開率は'+time.rate+'%（'+time.returns+'/'+time.tracked+'回）。今なら「'+plan.name+'」はどうや？';
+  return '評価と再開の記録から、今は「'+plan.name+'」がおすすめやで。';
+}
+function renderAnalysis() {
+  const now = Date.now(), lab = mission.lab;
+  const rows = Bandit.results(lab,now);
+  const stats = Bandit.summary(rows);
+  const plan = Bandit.suggest({...lab,epsilon:0},situation(),now);
+  get('sample-count').textContent = '受け取り '+stats.total+'回';
+  get('finding').textContent = describe(rows,plan);
+  get('spacing').textContent = plan.target+'問';
+  get('return-rate').textContent = percent(stats.rate);
+  get('satisfaction').textContent = percent(stats.satisfaction);
+  const list = get('analysis');
+  list.replaceChildren();
+  for (const b of get('grouping').children) b.setAttribute('aria-pressed',b.dataset.group===group);
+  const groups = groupStats(rows,group);
+  groups.sort((a,b)=>group==='name' ? b.total-a.total : a.id-b.id);
+  for (const r of groups) {
+    const article = element('article','');
+    const line = element('div','','row');
+    line.append(element('span',groupLabel(r.id)),element('strong','再開 '+percent(r.rate)));
+    article.append(line);
+    if (r.tracked) {
+      const bar = element('progress','');
+      bar.max = r.tracked;
+      bar.value = r.returns;
+      bar.setAttribute('aria-label',groupLabel(r.id)+'の再開率');
+      article.append(bar);
+    }
+    const resumed = r.tracked ? r.returns+'/'+r.tracked+'回' : '—';
+    article.append(element('small','受取 '+r.total+'回　再開 '+resumed+'　満足度 '+percent(r.satisfaction)));
+    list.append(article);
+  }
+  if (!rows.length) list.append(element('p','最初のごほうびを受け取ると、ここに記録が並びます。手動のごほうびも対象です。'));
+}
+function trialLabel(t) {
+  const time = new Date(t.at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+  const status = t.finished ? '今日はここまで' : t.back ? '再開' :
+      t.replaced ? '集計外' : t.rest ? '休憩' : Date.now()-t.at<Bandit.windowMs ? '観察中' : '30分以内の再開なし';
+  return time+'　'+t.strategy+' · '+status;
+}
+function renderLab() {
+  renderAnalysis();
+  const lab = mission.lab;
+  get('epsilon').value = lab.epsilon;
+  get('epsilon-value').textContent = lab.epsilon+'%';
+  const trials = get('trials');
+  trials.replaceChildren();
+  get('forget').disabled = !lab.trials.length && !lab.times.length;
+  get('history').hidden = !lab.trials.length;
+  for (const t of lab.trials.slice(-10).reverse()) {
+    const article = element('article','');
+    article.append(element('strong',t.target+'問　'+t.name),element('small',trialLabel(t)));
+    const buttons = element('div','','choices');
+    addRating(buttons,t);
+    article.append(buttons);
+    trials.append(article);
+  }
+}
+get('report').onclick = () => {
+  checkDay();
+  renderLab();
+  get('lab').showModal();
+  get('lab').scrollTop = 0;
+};
+for (const b of get('grouping').children) b.onclick = () => { group=b.dataset.group; renderAnalysis(); };
+get('epsilon').oninput = event => {
+  mission.lab.epsilon = Number(event.target.value);
+  get('epsilon-value').textContent = mission.lab.epsilon+'%';
+  saveMission();
+};
+get('forget').onclick = () => get('forget-confirm').showModal();
+get('forget-yes').onclick = () => {
+  const lab = mission.lab;
+  lab.trials = [];
+  lab.times = [];
+  lab.pause = 0;
+  mission.plan = null;
+  saveMission();
+  get('forget-confirm').close();
+  renderLab();
+  draw();
+};
+
 draw();
 greeting();

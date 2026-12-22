@@ -9,9 +9,10 @@
   <link rel="icon" type="image/png" sizes="32x32" href="assets/icon-32.png">
   <link rel="manifest" href="site.webmanifest">
   <title>一問錬成 | Python実践試験</title>
-  <link rel="stylesheet" href="style.css?v=3">
-  <script src="magic.js?v=4" defer></script>
-  <script src="study.js?v=5" defer></script>
+  <link rel="stylesheet" href="style.css?v=6">
+  <script src="magic.js?v=5" defer></script>
+  <script src="bandit.js?v=1" defer></script>
+  <script src="study.js?v=6" defer></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -98,6 +99,11 @@
         <span class="sparkles" aria-hidden="true">✦</span>
       </button>
       <section id="mission" aria-labelledby="mission-title">
+        <div id="modes" role="group" aria-label="ごほうびモード">
+          <button id="manual" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#pen"/></svg>手動</button>
+          <button id="auto" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#star"/></svg>おまかせ</button>
+          <button id="report" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8M10 3v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3M8 14h8m-5 3h1"/></svg>実験室</button>
+        </div>
         <img src="assets/chest.webp" alt="" width="100" height="100">
         <div class="details">
           <div class="row">
@@ -111,6 +117,23 @@
           <progress id="progress" aria-label="ごほうびまでの進み具合" value="0" max="3"></progress>
           <small id="correction" role="status" hidden></small>
         </div>
+        <details id="decision" class="wide" hidden>
+          <summary id="decision-label"></summary>
+          <span id="decision-text"></span>
+        </details>
+        <div id="break-tip" class="wide" hidden>
+          <span>25分以上続いたで。ひと息つこか。</span>
+          <button id="pause-now">休憩する</button>
+        </div>
+        <div id="feedback" class="wide" hidden>
+          <div class="row"><strong>ごほうび、どうやった？</strong><small>任意</small></div>
+          <div id="rating" class="choices" role="group" aria-label="満足度"></div>
+          <div id="intent" class="choices">
+            <button id="rest">休憩する</button>
+            <button id="finish">今日はここまで</button>
+          </div>
+          <small id="intent-note" role="status"></small>
+        </div>
         <button id="claim" class="gold" hidden>ごほうびを受け取る</button>
         <button id="again" hidden>次のごほうびを設定</button>
       </section>
@@ -121,6 +144,72 @@
       <p id="storage" role="alert" hidden>このブラウザでは保存できません。ページを閉じると変更が消えます。</p>
     </div>
   </main>
+  <dialog id="proposal" class="dots-panel" aria-labelledby="proposal-title">
+    <div class="row">
+      <h2 id="proposal-title">Dots におまかせ</h2>
+      <button data-close aria-label="閉じる" class="close">×</button>
+    </div>
+    <h3>今の調子は？</h3>
+    <div class="choices" id="mood" role="group" aria-label="今の調子"></div>
+    <div id="suggestion" aria-live="polite">
+      <div class="row"><span id="situation"></span><span id="strategy"></span></div>
+      <div class="offer"><strong id="offer-count"></strong><span id="offer-prize"></span></div>
+      <div class="explain"><img src="assets/dots.svg" alt="Dots" width="48" height="48"><span id="reason"></span></div>
+    </div>
+    <p id="proposal-hint"></p>
+    <details id="pool">
+      <summary>ごほうびの候補を選ぶ</summary>
+      <div id="candidates"></div>
+      <form id="new-candidate" class="row">
+        <input id="candidate" type="text" aria-label="候補の名前" placeholder="自分のごほうびを追加" maxlength="48" required>
+        <button>追加</button>
+      </form>
+      <small>手動で設定したものも含め、最近の自作候補12件を保存します。変更は決定時に反映されます。</small>
+    </details>
+    <p>受け取った後は、次の1問で新しい目標を自動設定。いつでも手動に戻せます。</p>
+    <div class="actions">
+      <button id="another">別の案</button>
+      <button id="accept" class="gold">これでいく</button>
+    </div>
+  </dialog>
+  <dialog id="lab" class="dots-panel" aria-labelledby="lab-title">
+    <div class="row">
+      <h2 id="lab-title">Dots の実験室</h2>
+      <button data-close aria-label="閉じる" class="close">×</button>
+    </div>
+    <div id="profile">
+      <div class="row"><strong>被験者の特性</strong><span id="sample-count"></span></div>
+      <div class="explain"><img src="assets/dots.svg" alt="Dots" width="52" height="52"><span id="finding"></span></div>
+      <div class="metrics">
+        <div>推奨間隔<strong id="spacing"></strong></div>
+        <div>再開率<strong id="return-rate"></strong></div>
+        <div>満足度<strong id="satisfaction"></strong></div>
+      </div>
+    </div>
+    <div id="grouping" class="choices" role="group" aria-label="分析する項目">
+      <button data-group="name">ごほうび</button><button data-group="target">間隔</button><button data-group="slot">時間帯</button><button data-group="mood">調子</button>
+    </div>
+    <div id="analysis"></div>
+    <p id="method">再開率は、受け取り後30分以内に次の1問を記録した割合です。満足度は任意の3段階評価の平均です。</p>
+    <details id="history">
+      <summary>最近のごほうびと評価</summary>
+      <div id="trials"></div>
+    </details>
+    <details>
+      <summary>学習のしくみと探索率</summary>
+      <p>最初は時間やペースから提案。評価または再開結果が3件たまると、似た状況での再開と満足度から、ごほうびと問題数の組み合わせを選びます。</p>
+      <label class="row" for="epsilon">探索率 ε <output id="epsilon-value" for="epsilon"></output></label>
+      <input id="epsilon" type="range" min="0" max="50" step="5">
+      <p>探索では別の組み合わせを試し、活用では得点の高い案を選びます。再開を55%、満足度を45%で評価し、片方だけのときはその結果を使います。</p>
+      <p>休憩を選んで戻らなかった回や「今日はここまで」は、再開失敗に数えません。データは端末内に保存します。</p>
+    </details>
+    <div class="actions"><button id="forget" class="danger">実験データを消す</button><button data-close>閉じる</button></div>
+  </dialog>
+  <dialog id="forget-confirm" aria-labelledby="forget-title">
+    <h2 id="forget-title">実験データを消す？</h2>
+    <p>ごほうびの履歴、評価、記録時刻を消去します。問題数・XP・ごほうびの設定と受け取り状況は残ります。</p>
+    <div class="actions"><button data-close autofocus>やめる</button><button id="forget-yes" class="danger">消去する</button></div>
+  </dialog>
   <dialog id="editor" aria-labelledby="editor-title">
     <form id="reward-form">
       <h2 id="editor-title">ごほうびを設定</h2>
@@ -143,8 +232,9 @@
   <dialog id="options" aria-labelledby="options-title">
     <h2 id="options-title">設定と遊び方</h2>
     <h3>AI が俺を強化学習する、無茶企画。</h3>
-    <p>Python の練習問題を解いたら「1問やった」を押そう。間違えても、解説を読んで納得したら OK！</p>
-    <p>1問につき 10 XP。累計5問ごとに魔法陣が進化。ごほうびは受け取ったら何度でも再設定できるで。</p>
+    <p>手元の問題を解いたら「1問やった」を押そう。間違えても、解説を読んで納得したら OK！</p>
+    <p>1問につき 10 XP。累計5問ごとに魔法陣が進化。Lv.10・50・100・500・999 では特別な装飾が加わるで。ごほうびは受け取ったら何度でも再設定できるで。</p>
+    <p>「おまかせ」で Dots が次のごほうびと問題数を提案。「実験室」で相性や再開率を確認できます。手動の記録も学習に使います。</p>
     <label class="row">音量 <input type="range" id="volume" min="0" max="100" value="60"></label>
     <button id="test-sound" type="button">効果音をテスト</button>
     <p id="sound-error" role="status" hidden>効果音を再生できませんでした。もう一度「効果音をテスト」を押してください。</p>
@@ -157,7 +247,7 @@
   </dialog>
   <dialog id="confirm" aria-labelledby="confirm-title">
     <h2 id="confirm-title">学習記録をリセットする？</h2>
-    <p>今日の記録、累計 XP、レベル、ごほうびの進捗を消去します。この操作は取り消せません。</p>
+    <p>今日の記録、累計 XP、レベル、ごほうびの進捗と実験データを消去します。この操作は取り消せません。</p>
     <div class="actions">
       <button data-close autofocus>やめる</button>
       <button id="erase" class="danger">すべてリセット</button>

@@ -344,3 +344,121 @@ input { accent-color: var(--ice); min-height: 42px }
 }
 .reduced *, .reduced *::before { animation: none !important; transition: none !important }
 .reduced #dust, .reduced #effects { display: none }
+
+/* Reward controls and Dots' notebook */
+#modes, .wide { grid-column: 1/-1; margin-left: 8px }
+#modes {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr 1.1fr;
+  background: #030e28b5;
+  padding: 3px;
+  border-radius: 11px;
+  border: 1px solid #96b7f442;
+}
+#modes button {
+  border-radius: 8px;
+  color: #d8e4ff;
+  font-size: 14px;
+  font-weight: 650;
+  min-height: 38px;
+}
+#modes .icon { width: 18px; height: 18px }
+#modes button[aria-pressed=true] {
+  background: linear-gradient(#204469,#103359);
+  color: var(--ice);
+  box-shadow: inset 0 0 0 1px #6ff6fe85, inset 0 0 12px #2dc8ec30;
+}
+#modes #report { color: var(--gold) }
+.wide { border-top: 1px solid var(--line); padding-top: 12px; font-size: 14px }
+#feedback strong, #break-tip { color: var(--gold) }
+#intent-note { color: var(--ice); font-size: 13px }
+#break-tip { display: flex; justify-content: space-between; align-items: center; gap: 6px }
+#pause-now, .wide button {
+  border: 1px solid #5b719c;
+  border-radius: 8px;
+  background: #0b1935;
+  padding: 5px 9px;
+  color: #e3f5ff;
+}
+#pause-now { flex: none }
+.dots-panel { width: min(94vw,470px); overflow-wrap: anywhere; max-height: 92svh; overscroll-behavior: contain }
+.dots-panel .close { min-width: 44px; padding: 0; font-size: 26px; background: none; border-color: transparent }
+.dots-panel h3 { margin-top: 10px }
+#suggestion, #profile {
+  margin-top: 14px;
+  padding: 16px;
+  border-radius: 13px;
+  border: 1px solid #bd9d65ad;
+  background: radial-gradient(ellipse at 20% 100%,#2638688c,transparent),#081634;
+  box-shadow: inset 0 0 18px #1bcbff11;
+  font-size: 14px;
+}
+#situation, #profile .row, .metrics strong { color: var(--gold) }
+#strategy, #sample-count { color: var(--ice); font-size: 13px; flex: none }
+.offer { display: flex; align-items: center; gap: 14px; margin: 12px 0; font-size: 19px; font-weight: bold }
+#offer-count { flex: none; font-size: 21px; color: var(--ice); padding-right: 14px; border-right: 1px solid var(--line) }
+.explain { display: flex; align-items: center; gap: 10px; color: #e4f2ff }
+.explain img { flex: none }
+#profile .explain { margin: 10px 0 }
+.metrics { display: grid; grid-template-columns: 1.2fr 1fr 1fr; text-align: center; font-size: 12px; color: #c4d9fc; border-top: 1px solid #7997cc52; padding-top: 12px }
+.metrics div + div { border-left: 1px solid #7997cc52 }
+.metrics strong { display: block; font: bold 21px system-ui,sans-serif; margin-top: 4px }
+.dots-panel details { border-top: 1px solid #8ca2d257 }
+.dots-panel summary { padding: 12px 0; font-size: 14px; color: var(--gold); cursor: pointer }
+.dots-panel small, #method { color: #c4d4ee; font-size: 13px }
+#candidates label { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 14px }
+#candidates input { width: 18px; flex: none }
+#new-candidate { margin: 8px 0 }
+#candidate { min-width: 0; flex: 1 }
+#pool small { display: block; margin: 10px 0 }
+#epsilon { width: 100% }
+#grouping { margin: 16px 0 10px }
+#analysis { max-height: 30svh; overflow: auto }
+#analysis .row { font-size: 14px; align-items: baseline }
+#analysis strong { color: var(--ice); flex: none }
+#analysis progress { margin: 5px 0 3px; height: 6px; --fill: linear-gradient(90deg,#558bea,#90ffee) }
+#analysis article, #trials article { padding: 7px 0 }
+#trials strong { display: block; font-size: 15px }
+#trials article + article { border-top: 1px solid #7997cc52 }
+#lab, #proposal { scrollbar-color: #4a72a4 #0a1730 }
+@media(max-width: 450px) {
+  .dots-panel { padding: 16px }
+  .dots-panel h2 { font-size: 20px }
+  #profile, #suggestion { padding: 12px }
+  #modes button, #grouping button, #mood button { font-size: 13px; gap: 4px }
+  #grouping button, #mood button { padding-inline: 5px }
+  #modes, .wide { margin-left: 4px }
+  .offer { font-size: 17px; gap: 10px }
+  #offer-count { font-size: 19px; padding-right: 10px }
+}
+@media(max-width: 355px) {
+  #modes .icon { display: none }
+  #grouping { gap: 3px }
+  #grouping button { font-size: 12px }
+}
+#decision { text-align: left; color: #dbe9ff; font-size: 13px; padding-top: 5px }
+#decision summary { color: var(--ice); cursor: pointer; padding: 6px 0 }
+
+/* Leave room for the outer orbits and crowns above the counters. */
+.cosmic { margin-block: calc(var(--size) * .04) }
+.cosmic::before {
+  content: "";
+  position: absolute;
+  inset: -12% -20%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, transparent 31%, #5e55f877 47%, transparent 70%),
+              radial-gradient(ellipse at 69% 38%, #00cfff60, transparent 42%),
+              radial-gradient(ellipse at 30% 65%, #d22cff66, transparent 40%);
+}
+.celestial { margin-block: calc(var(--size) * .082) }
+.divine { margin-block: calc(var(--size) * .12) }
+.divine::before { background: radial-gradient(ellipse, transparent 33%, #ffab3cad 48%, #f2398144 56%, transparent 73%) }
+.divine #level { filter: drop-shadow(0 0 10px #ffac28aa) }
+@media(max-width: 740px) {
+  .stage:has(.winged) { --size: clamp(225px, min(40svh, 78vw), 380px) }
+}
+@media(min-width: 741px) {
+  .winged { margin-inline: calc(var(--size) * .065) }
+  .stat.large { font-size: 14px }
+  .stat.large strong { font-size: clamp(32px, 3.9vw, 46px) }
+}

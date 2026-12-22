@@ -1,0 +1,147 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const B = require('../bandit.js');
+const now = Date.parse('2026-08-09T09:00:00+09:00');
+const minute = 60000;
+const [tea,video,rest] = B.defaults;
+const empty = B.read();
+const normal = B.context(empty,1,null,now);
+const reward = {name:tea,target:3};
+const plan = (lab,ctx=normal,rng=()=>.99)=>B.suggest(lab,ctx,now,rng);
+
+test('JST, start of day, return after absence and fatigue',()=>{
+  for (const [hour,index] of [[0,3],[5,0],[11,0],[12,1],[17,2],[21,3]]) {
+    const ctx = B.context(empty,0,'2026-08-08',now+(hour-9)*60*minute);
+    assert.equal(ctx.slot,index);
+    assert.equal(ctx.state,'start');
+    assert.equal(plan(empty,ctx).target,1);
+  }
+  assert.equal(B.context(empty,0,'2026-08-06',now).state,'return');
+  assert.equal(plan(empty).target,3);
+  assert.equal(plan(empty,B.context(empty,1,null,now,1)).target,5);
+  const tired = plan(empty,B.context(empty,1,null,now,2));
+  assert.equal(tired.name,rest);
+  assert.equal(tired.target,1);
+});
+
+test('pace ignores gaps under 3s, idle time, deliberate pauses and yesterday',()=>{
+  function pace(ago,at=now,pause=0) {
+    const times = ago.map((m,n)=>({n,at:at-m*minute}));
+    return B.context(B.read({times,pause}),4,null,at);
+  }
+  assert.equal(pace([3,2,1,0]).base,5);
+  assert.equal(pace([5,4,3,0]).base,2);
+  assert.equal(pace([.04,.03,.02,0]).base,3);
+  assert.equal(pace([30,18,6,0]).long,true);
+  assert.equal(pace([30,18,6,0],now,now-7*minute).long,false);
+  assert.equal(pace([30,29,28,0]).long,false);
+  assert.equal(pace([30,18,6,0],now-9*60*minute).long,false);
+});
+
+test('only new answers count, undo retracts return, ratings stay editable',()=>{
+  const lab = B.read();
+  const t = B.claim(lab,reward,normal,3,now);
+  const result = (minutes=0)=>B.results(lab,now+minutes*minute)[0];
+  B.answer(lab,3,now);
+  assert.equal(result().value,null);
+  assert.equal(result(30).value,0);
+  B.answer(lab,4,now+minute);
+  assert.equal(result(1).result,1);
+  t.rating = 0;
+  assert.equal(result(1).value,.55);
+  B.undo(lab,4);
+  assert.equal(result(1).result,null);
+  t.rating = 1;
+  assert.equal(result(1).value,1);
+  B.answer(lab,4,now+30*minute);
+  assert.equal(result(30).value,.45);
+  assert.equal(lab.times.length,2);
+});
+
+test('intentional stops, rest and superseded observations are not failures',()=>{
+  const lab = B.read();
+  const first = B.claim(lab,reward,normal,1,now);
+  B.claim(lab,reward,normal,1,now).finished = true;
+  B.answer(lab,2,now+minute);
+  B.claim(lab,reward,normal,2,now+40*minute).rest = true;
+  assert.equal(first.replaced,true);
+  assert.equal(B.summary(B.results(lab,now+80*minute)).tracked,0);
+  B.claim(lab,reward,normal,3,now+81*minute).rest = true;
+  B.answer(lab,4,now+82*minute);
+  assert.equal(B.summary(B.results(lab,now+90*minute)).rate,100);
+});
+
+test('cold start rotates untried rewards and alternatives visit each candidate',()=>{
+  const lab = B.read();
+  B.remember(lab,'ゲーム');
+  lab.excluded = [video];
+  B.claim(lab,reward,normal,1,now).rating = 1;
+  let choice = plan(lab);
+  assert.notEqual(choice.name,tea);
+  assert.equal(choice.strategy,'初期ルール');
+  const seen = new Set();
+  for (let i=0;i<4;i++) {
+    seen.add(choice.name);
+    choice = B.suggest(lab,normal,now,Math.random,choice);
+  }
+  assert.deepEqual(seen,new Set(B.pool(lab)));
+  assert(!seen.has(video));
+});
+
+test('ε-greedy learns the reward and interval, constrained on first question and fatigue',()=>{
+  const lab = B.read();
+  for (const [name,target,rating] of [[video,2,1],[tea,3,0],[video,3,0],[tea,2,0]]) {
+    B.claim(lab,{name,target},normal,1,now).rating = rating;
+  }
+  const choice = plan(lab);
+  assert.equal(choice.strategy,'活用');
+  assert.equal(choice.name,video);
+  assert.equal(choice.target,2);
+  const other = plan(lab,normal,()=>0);
+  assert.equal(other.strategy,'探索');
+  assert(other.name!==video || other.target!==2);
+  lab.epsilon = 0;
+  assert.deepEqual(plan(lab,normal,()=>0),choice);
+  for (const state of ['start','return']) {
+    assert.equal(plan(lab,{...normal,state,base:1}).target,1);
+  }
+  assert.equal(plan(lab,B.context(lab,3,null,now,2)).target,1);
+  lab.excluded = [video];
+  assert.notEqual(plan(lab).name,video);
+});
+
+test('similar time slots receive more weight',()=>{
+  const lab = B.read();
+  for (const slot of [0,3]) {
+    for (const name of [tea,video]) {
+      B.claim(lab,{name,target:3},{...normal,slot},1,now).rating = +(slot===0 ? name===tea : name===video);
+    }
+  }
+  assert.equal(plan(lab).name,tea);
+  assert.equal(plan(lab,{...normal,slot:3}).name,video);
+});
+
+test('storage is bounded and accepts old or incomplete saves',()=>{
+  assert.deepEqual(B.read({epsilon:-1,trials:[null,{}],custom:['']}),empty);
+  const lab = B.read();
+  for (let i=0;i<510;i++) {
+    B.answer(lab,i,now);
+    B.claim(lab,reward,normal,i,now);
+    B.remember(lab,'お菓子'+i);
+  }
+  assert.equal(lab.times.length,500);
+  assert.equal(lab.trials.length,200);
+  assert.equal(lab.custom.length,12);
+});
+
+test('undo across two claims retracts the first return without inventing a failure',()=>{
+  const lab = B.read();
+  B.claim(lab,reward,normal,3,now);
+  B.answer(lab,4,now+minute);
+  B.claim(lab,{name:tea,target:1},normal,4,now+minute);
+  B.undo(lab,4);
+  B.answer(lab,4,now+2*minute);
+  const results = B.results(lab,now+35*minute);
+  assert.equal(results[0].result,null);
+  assert.equal(results[1].result,0);
+});
