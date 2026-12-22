@@ -186,6 +186,7 @@ get('undo').onclick = () => {
     saveMission();
   }
   magic.stop();
+  magic.stopSound();
   draw();
   note('直前の1問を取り消したで。');
 };
@@ -257,6 +258,7 @@ get('erase').onclick = () => {
   record();
   saveMission();
   magic.stop();
+  magic.stopSound();
   draw();
   note('リセットしたで。また1問からいこか。');
   get('add').focus();

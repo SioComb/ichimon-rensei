@@ -108,7 +108,7 @@ const magic = (() => {
   // immediately, even when Safari's Web Audio context is interrupted.
   const melodies = {
     level: [60,64,67,72,76,79,84], goal: [67,71,74,79,83],
-    claim: [76,79,84,88,91], step: [60,64,67,72]
+    claim: [76,79,84,88,91], step: [60,64,67,72,76]
   };
   const rate = 22050;
   function bell(samples, hz, start, peak, tail) {
@@ -125,11 +125,13 @@ const magic = (() => {
     const root = melodies.step[step];
     const notes = kind==='step' ? [root,root+12] : melodies[kind];
     const interval = kind==='claim' ? .062 : kind==='goal' ? .145 : .088;
-    const duration = Math.max(kind==='step' ? 0 : 1.35, (notes.length-1)*interval+.95);
+    // Keep a normal tap short so the next accent can follow promptly.
+    const tail = kind==='step' ? .32 : .95;
+    const duration = Math.max(kind==='step' ? 0 : 1.35, (notes.length-1)*interval+tail);
     const samples = new Float32Array(Math.ceil(duration*rate));
     notes.forEach((note,i) => {
       const hz = 440 * 2**((note-69)/12);
-      bell(samples, hz, i*interval, .24, i===notes.length-1 ? .95 : .45);
+      bell(samples, hz, i*interval, .24, i===notes.length-1 ? tail : Math.min(.45,tail));
       bell(samples, hz*2.002, i*interval, .065, .24);
     });
     if (kind!=='step') bell(samples,kind==='goal'?196:130.81,0,.17,1.35);
@@ -152,10 +154,11 @@ const magic = (() => {
   const error = document.getElementById('sound-error');
   const test = document.getElementById('test-sound');
   const clips = new Map();
-  let request = 0, timeout, output = 0;
+  const priority = {step:0, goal:1, level:2, claim:3};
+  let active = null, pending = null, timeout, output = 0;
 
   function stopSound() {
-    request++;
+    active = pending = null;
     clearTimeout(timeout);
     player.pause();
     test.removeAttribute('aria-busy');
@@ -173,34 +176,52 @@ const magic = (() => {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) stopSound();
   });
-  player.onended = stopSound;
+  player.onended = () => {
+    if (!player.ended || !active) return;
+    const next = pending;
+    stopSound();
+    if (next) play(next.kind, next.step);
+  };
 
   function play(kind, step=0) {
     if (!output || document.hidden) return;
-    stopSound();
-    const id = request;
-    const preview = kind==='test';
-    if (preview) kind = 'goal';
-    const key = kind==='step' ? kind+step : kind;
+    if (active) {
+      // Keep one follow-up instead of reloading the source on every tap.
+      // A preview is a separate interaction and never queues repeats.
+      if (active.kind==='test' && kind==='test') return;
+      if (active.kind!=='test' && kind!=='test') {
+        if (!pending || priority[kind]>=priority[pending.kind]) pending = {kind,step};
+        return;
+      }
+      stopSound();
+    }
+
+    const current = {kind};
+    active = current;
+    const clip = kind==='test' ? 'goal' : kind;
+    const key = clip==='step' ? clip+step : clip;
     function failed() {
-      if (id!==request) return;
+      if (active!==current) return;
       stopSound();
       error.hidden = false;
     }
     try {
-      if (!clips.has(key)) clips.set(key,URL.createObjectURL(chime(kind,step,output)));
+      if (!clips.has(key)) clips.set(key,URL.createObjectURL(chime(clip,step,output)));
       error.hidden = true;
-      player.src = clips.get(key);
+      const url = clips.get(key);
+      if (player.src!==url) player.src = url;
+      else player.currentTime = 0;
       timeout = setTimeout(failed, 3000);
-      // Keep play() in the tap handler; do not await a fetch or audio setup.
       player.play().then(() => {
-        if (id!==request) return;
+        if (active!==current) return;
         clearTimeout(timeout);
-        if (preview) test.setAttribute('aria-busy','true');
+        // Recover if an interruption prevents the ended event from firing.
+        timeout = setTimeout(failed, 3000);
+        if (kind==='test') test.setAttribute('aria-busy','true');
       }, failed);
     } catch {
       failed();
     }
   }
-  return {evolve, flash, stop, play, volume};
+  return {evolve, flash, stop, play, volume, stopSound};
 })();
