@@ -2,6 +2,7 @@
 const Bandit = (() => {
   const minute = 60000;
   const windowMs = 30*minute;
+  const restWindowMs = 60*minute;
   const dayIndex = now => Math.floor((now+9*60*minute)/86400000);
   const slots = ['朝','昼','夕方','夜'];
   const moods = ['いつも通り','元気','疲れぎみ'];
@@ -85,11 +86,19 @@ const Bandit = (() => {
     return {slot:slot(now), mood, state, base, reason, long, slow};
   }
 
-  // An intended stop, a planned break or a superseded observation is not a failure.
+  function deadline(t) {
+    return t.rest && Number.isFinite(t.restAt) ? t.restAt+restWindowMs : t.at+windowMs;
+  }
   function outcome(t, now) {
     if (t.finished || t.replaced) return null;
     if (t.back) return 1;
-    return t.rest || now-t.at<windowMs ? null : 0;
+    // Older versions stopped recording returns after 30 minutes. Missing
+    // answers from those breaks cannot tell us whether the hour elapsed.
+    if (t.rest && !Number.isFinite(t.restAt)) return null;
+    return now<deadline(t) ? null : 0;
+  }
+  function longBreak(t, now) {
+    return !!t?.rest && outcome(t,now)===0;
   }
   function score(t, now) {
     const back = outcome(t,now);
@@ -117,7 +126,12 @@ const Bandit = (() => {
   function suggest(lab, ctx, now, random=Math.random, avoid=null) {
     const rows = results(lab,now).filter(t=>t.value!==null);
     const trained = rows.length>=3;
-    const names = pool(lab);
+    const last = lab.trials.at(-1);
+    const available = pool(lab);
+    // Diversify the next automatic choice even on cold start or exploration.
+    // Explicit alternatives and one-item pools remain available.
+    const rotate = !avoid && longBreak(last,now) && available.length>1 && available.includes(last.name);
+    const names = rotate ? available.filter(name=>name!==last.name) : available;
     const base = ctx.base;
     const safe = ctx.mood===2 || ctx.long || ctx.state==='start' || ctx.state==='return';
     const targets = !trained || safe ? [base] : ctx.slow ? [2,1] : [base,1,2,3,5];
@@ -145,7 +159,8 @@ const Bandit = (() => {
     const {name,target} = chosen;
     const same = rows.filter(t=>t.name===name);
     let reason = ctx.reason;
-    if (explore) reason = 'いつもと違う組み合わせも試してみよか。';
+    if (rotate) reason = '前の休憩は長めやったな。今回は別のごほうびを試そか。';
+    else if (explore) reason = 'いつもと違う組み合わせも試してみよか。';
     else if (trained && !safe && !ctx.slow) reason = '今の時間帯や調子に近い記録を重視したで。';
     if (same.length && trained) {
       const {rate,tracked} = summary(same);
@@ -156,7 +171,7 @@ const Bandit = (() => {
 
   function claim(lab, mission, ctx, count, now) {
     const prev = lab.trials.at(-1);
-    if (prev && !prev.back && now-prev.at<windowMs) prev.replaced = true;
+    if (prev && !prev.back && now<deadline(prev)) prev.replaced = true;
     const {name,target,auto,plan} = mission;
     const t = {at:now, n:count, name, target, slot:ctx.slot,
       mood:plan?.mood ?? null, state:plan?.state ?? ctx.state,
@@ -169,7 +184,7 @@ const Bandit = (() => {
     lab.times.push({n,at:now});
     if (lab.times.length>500) lab.times.shift();
     const t = lab.trials.at(-1);
-    if (t && !t.finished && !t.back && n>t.n && now>=t.at && now-t.at<windowMs) {
+    if (t && !t.finished && !t.replaced && !t.back && n>t.n && now>=t.at && now<deadline(t)) {
       t.back = {n,at:now};
     }
   }
@@ -189,6 +204,6 @@ const Bandit = (() => {
       rate:tracked.length ? Math.round(100*returns/tracked.length) : null,
       satisfaction:rated.length ? Math.round(100*rated.reduce((sum,t)=>sum+t.rating,0)/rated.length) : null};
   }
-  return {read, pool, windowMs, groups, defaults, remember, slots, moods, context, suggest, claim, answer, undo, results, summary};
+  return {read, pool, deadline, longBreak, groups, defaults, remember, slots, moods, context, suggest, claim, answer, undo, results, summary};
 })();
 if (typeof module!=='undefined') module.exports = Bandit;

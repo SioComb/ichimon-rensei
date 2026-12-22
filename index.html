@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="app-version" content="8">
+  <meta name="app-version" content="9">
   <meta name="color-scheme" content="dark">
   <meta name="apple-mobile-web-app-title" content="一問錬成">
   <link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png">
@@ -12,8 +12,8 @@
   <title>一問錬成 | Python実践試験</title>
   <link rel="stylesheet" href="style.css?v=8">
   <script src="magic.js?v=5" defer></script>
-  <script src="bandit.js?v=2" defer></script>
-  <script src="study.js?v=8" defer></script>
+  <script src="bandit.js?v=3" defer></script>
+  <script src="study.js?v=9" defer></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -194,7 +194,7 @@
       <button data-group="name">ごほうび</button><button data-group="target">間隔</button><button data-group="slot">時間帯</button><button data-group="mood">調子</button>
     </div>
     <div id="analysis"></div>
-    <p id="method">再開率は、受け取り後30分以内に次の1問を記録した割合です。満足度は任意の3段階評価の平均です。</p>
+    <p id="method">再開率は、受け取り後30分以内に次の1問を記録した割合です。「休憩する」を選んだ回は、休憩開始から60分以内で判定します。満足度は任意の3段階評価の平均です。</p>
     <details id="history">
       <summary>最近のごほうびと評価</summary>
       <div id="trials"></div>
@@ -205,7 +205,7 @@
       <label class="row" for="epsilon">探索率 ε <output id="epsilon-value" for="epsilon"></output></label>
       <input id="epsilon" type="range" min="0" max="50" step="5">
       <p>探索では別の組み合わせを試し、活用では得点の高い案を選びます。再開を55%、満足度を45%で評価し、片方だけのときはその結果を使います。</p>
-      <p>休憩を選んで戻らなかった回や「今日はここまで」は、再開失敗に数えません。データは端末内に保存します。</p>
+      <p>休憩から60分たっても次の1問がなければ再開なしと記録し、ほかに候補があれば次の自動提案では違うごほうびを選びます。「今日はここまで」は再開率に含めません。データは端末内に保存します。</p>
     </details>
     <div class="actions"><button id="forget" class="danger">実験データを消す</button><button data-close>閉じる</button></div>
   </dialog>

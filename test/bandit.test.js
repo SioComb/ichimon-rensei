@@ -58,7 +58,7 @@ test('only new answers count, undo retracts return, ratings stay editable',()=>{
   assert.equal(lab.times.length,2);
 });
 
-test('intentional stops, rest and superseded observations are not failures',()=>{
+test('intentional stops, legacy rest and superseded observations are not failures',()=>{
   const lab = B.read();
   const first = B.claim(lab,reward,normal,1,now);
   B.claim(lab,reward,normal,1,now).finished = true;
@@ -163,4 +163,67 @@ test('a curated legacy pool stays intact even when a custom reward becomes a pre
   assert.deepEqual(B.pool(lab),[tea,name,'ねる！']);
   assert.deepEqual(lab.custom,['ねる！']);
   assert.deepEqual(B.read(lab),lab);
+});
+
+function startRest(lab, start=now, at=start) {
+  const trial = B.claim(lab,reward,normal,3,at);
+  trial.rest = true;
+  trial.restAt = start;
+  return trial;
+}
+
+test('rest window runs from the button, persists, and ends at exactly 60 minutes',()=>{
+  const lab = B.read();
+  startRest(lab,now,now-10*minute);
+  const end = now+60*minute;
+  const saved = B.read(JSON.parse(JSON.stringify(lab)));
+  assert.equal(B.results(saved,end-1)[0].result,null);
+  B.answer(saved,4,end-1);
+  assert.equal(B.results(saved,end)[0].result,1);
+  B.undo(saved,4);
+  B.answer(saved,4,end);
+  assert.equal(B.results(saved,end)[0].result,0);
+  assert.equal(B.results(saved,end)[0].value,0);
+  saved.trials[0].rating = 1;
+  assert.equal(B.results(saved,end)[0].value,.45);
+});
+
+test('a fresh reward during rest supersedes it, while a past timeout stays scored',()=>{
+  for (const [minutes,result] of [[45,null],[61,0]]) {
+    const lab = B.read();
+    startRest(lab);
+    B.claim(lab,reward,normal,3,now+minutes*minute);
+    assert.equal(B.results(lab,now+120*minute)[0].result,result);
+  }
+});
+
+test('one long break rotates even a top choice, including exploration and cold start',()=>{
+  for (const prior of [0,5]) {
+    const lab = B.read();
+    for (let i=0;i<prior;i++) B.claim(lab,reward,normal,3,now-90*minute).rating = 1;
+    assert.equal(plan(lab).name,tea);
+    startRest(lab,now-70*minute);
+    for (const rng of [()=>0,()=>.99]) {
+      assert.notEqual(plan(lab,normal,rng).name,tea);
+    }
+    lab.excluded = B.defaults.filter(name=>name!==tea);
+    assert.equal(plan(lab).name,tea);
+  }
+});
+
+test('long breaks change learned preference after rotation expires',()=>{
+  const lab = B.read();
+  lab.excluded = B.defaults.filter(n=>n!==tea && n!==video);
+  for (let i=6;i>0;i--) startRest(lab,now-i*90*minute);
+  B.claim(lab,{name:video,target:3},normal,3,now).finished = true;
+  assert.equal(plan(lab).strategy,'活用');
+  assert.equal(plan(lab).name,video);
+  assert.equal(B.summary(B.results(lab,now)).tracked,6);
+});
+
+test('old breaks without a start timestamp and intentional stops remain exempt',()=>{
+  const lab = B.read();
+  B.claim(lab,reward,normal,3,now-300*minute).rest = true;
+  startRest(lab,now-100*minute).finished = true;
+  assert.equal(B.summary(B.results(B.read(lab),now)).tracked,0);
 });

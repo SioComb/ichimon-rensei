@@ -101,7 +101,16 @@ function greeting() {
        today() ? 'おかえり。続きからいこか。' : 'やる気は後でええ。まず1問！');
 }
 function checkDay() {
-  if (date===day()) return;
+  if (date===day()) {
+    // Midnight can generate a plan while the previous day's break is pending.
+    // Only revisit that untouched automatic plan, never an accepted goal.
+    if (mission.plan?.pendingUntil<=Date.now() && !today() && !mission.peak) {
+      nextPlan();
+      saveMission();
+      draw();
+    }
+    return;
+  }
   endBurst();
   date = day();
   startDay();
@@ -406,7 +415,13 @@ function nextPlan() {
 }
 function startDay() {
   Object.assign(mission, {date,start:0,peak:0,claimed:false,plan:null});
-  if (mission.auto) nextPlan();
+  if (mission.auto) {
+    nextPlan();
+    const last = mission.lab.trials.at(-1);
+    if (last?.rest && !last.back && Number.isFinite(last.restAt) && Date.now()<Bandit.deadline(last)) {
+      mission.plan.pendingUntil = Bandit.deadline(last);
+    }
+  }
   saveMission();
 }
 
@@ -452,8 +467,14 @@ function renderFeedback() {
   get('intent').hidden = !!t.back;
   get('rest').setAttribute('aria-pressed',!!t.rest);
   get('finish').setAttribute('aria-pressed',!!t.finished);
+  updateIntent(t);
+}
+function updateIntent(t) {
   get('intent-note').textContent = t.finished ? '今日はお疲れさま！ 再開率には含めへんで。' :
-    t.rest ? 'ゆっくり休んでな。戻らなくても大丈夫。' :
+    t.back ? 'おかえり！ 再開を記録したで。' :
+    Bandit.longBreak(t,Date.now()) ? '休憩から60分経ったで。次の提案の参考にするな。' :
+    t.rest && Number.isFinite(t.restAt) ? '休憩から60分以内の次の1問を再開として記録するで。今日は終わりなら「今日はここまで」を選んでな。' :
+    t.rest ? 'この休憩は、戻らなくても集計に含めへんで。' :
     mission.auto ? '次の1問で新しい目標を自動設定します。' : '';
 }
 function drawModes() {
@@ -480,6 +501,8 @@ function refreshTiming() {
   if (document.hidden) return;
   checkDay();
   updateBreakTip();
+  if (!get('feedback').hidden) updateIntent(mission.lab.trials.at(-1));
+  if (proposal.open && suggestionPendingUntil<=Date.now()) refreshProposal();
   if (get('lab').open) {
     renderAnalysis();
     const recent = mission.lab.trials.slice(-10).reverse();
@@ -496,11 +519,13 @@ function pauseStudy(intent) {
   const t = lab.trials.at(-1);
   const now = Date.now();
   let enabled = true;
-  if (t && !t.back && (mission.claimed || now-t.at<Bandit.windowMs)) {
+  if (t && !t.back && (mission.claimed || now<Bandit.deadline(t))) {
     enabled = !mission.claimed || !t[intent];
     if (!t.rest && !t.finished) t.previousPause = lab.pause;
     t.rest = t.finished = false;
     t[intent] = enabled;
+    if (t.rest) t.restAt = now;
+    else delete t.restAt;
   }
   lab.pause = enabled ? now : t.previousPause || 0;
   saveMission();
@@ -511,10 +536,13 @@ get('rest').onclick = get('pause-now').onclick = () => pauseStudy('rest');
 get('finish').onclick = () => pauseStudy('finished');
 
 const proposal = get('proposal');
-let draft, suggestion, mood;
+let draft, suggestion, mood, suggestionPendingUntil;
 function refreshProposal(alternate=false) {
   const now = Date.now();
   const ctx = situation(mood,now);
+  const last = draft.trials.at(-1);
+  suggestionPendingUntil = last?.rest && !last.back && now<Bandit.deadline(last) ?
+    Bandit.deadline(last) : Infinity;
   suggestion = Bandit.suggest(draft,ctx,now,Math.random,alternate ? suggestion : null);
   setPressed(get('mood'),mood);
   get('situation').textContent = Bandit.slots[ctx.slot]+'の提案';
@@ -581,6 +609,7 @@ get('another').onclick = ()=>refreshProposal(true);
 get('auto').onclick = openProposal;
 get('accept').onclick = () => {
   if (date!==day()) { checkDay(); return; }
+  if (suggestionPendingUntil<=Date.now()) { refreshProposal(); return; }
   const wasEarned = earned();
   mission.lab.custom = draft.custom;
   mission.lab.excluded = draft.excluded;
@@ -663,7 +692,9 @@ function renderAnalysis() {
 function trialLabel(t) {
   const time = new Date(t.at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
   const status = t.finished ? '今日はここまで' : t.back ? '再開' :
-      t.replaced ? '集計外' : t.rest ? '休憩' : Date.now()-t.at<Bandit.windowMs ? '観察中' : '30分以内の再開なし';
+    t.replaced ? '集計外' : Bandit.longBreak(t,Date.now()) ? '長い休憩（60分以内の再開なし）' :
+    t.rest ? (Number.isFinite(t.restAt) ? '休憩中' : '旧版の休憩・集計外') :
+    Date.now()<Bandit.deadline(t) ? '観察中' : '30分以内の再開なし';
   return time+'　'+t.strategy+' · '+status;
 }
 function renderLab() {
