@@ -404,7 +404,7 @@ function drawModes() {
   const reason = get('decision');
   reason.hidden = !mission.plan || mission.claimed;
   if (!reason.hidden) {
-    get('decision-label').textContent = 'Dots の判断 · '+mission.plan.strategy;
+    get('decision-label').textContent = 'ルーンの判断 · '+mission.plan.strategy;
     get('decision-text').textContent = mission.plan.reason;
   } else {
     reason.open = false;
