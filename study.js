@@ -102,6 +102,7 @@ function greeting() {
 }
 function checkDay() {
   if (date===day()) return;
+  endBurst();
   date = day();
   startDay();
   draw();
@@ -118,6 +119,7 @@ function watchMidnight() {
 // An undo in another open tab must not overwrite a more recent claim.
 function syncStudy() {
   if (!get('storage').hidden) return;
+  endBurst();
   date = day();
   entries = readEntries();
   const saved = load('-mission', {});
@@ -136,7 +138,6 @@ window.addEventListener('pageshow', event => {
   if (event.persisted) syncStudy();
 });
 window.addEventListener('focus', checkDay);
-watchMidnight();
 
 let sound = read('-sound','on')!=='off';
 const volume = get('volume');
@@ -201,33 +202,79 @@ const praise = [
   'うちの人間、優秀すぎる。',
   'えらい。今のは記録しとくで。'
 ];
-get('add').onclick = () => {
+// Keep extra taps out of the ledger, reward state and sound queue. A deliberate
+// batch can still be confirmed before the next action.
+let lastTap = -Infinity;
+let extra = 0;
+const countExtra = get('count-extra');
+function endBurst() {
+  if (extra) greeting();
+  extra = 0;
+  lastTap = -Infinity;
+  countExtra.hidden = true;
+}
+document.addEventListener('click', event=>{
+  const action = event.target.closest('button');
+  if (action && action!==get('add') && action!==countExtra) endBurst();
+},true);
+get('add').onkeydown = event=>{
+  if (event.repeat && (event.key==='Enter' || event.key===' ')) event.preventDefault();
+};
+get('add').onclick = event => {
   checkDay();
-  const restored = today()<mission.peak;
-  if (mission.auto && mission.claimed && !restored) nextPlan();
-  entries.push(date);
-  Bandit.answer(mission.lab,entries.length,Date.now());
+  // Use input time, even if a level animation or sound delayed delivery.
+  const now = event.timeStamp;
+  if (now>=lastTap && now-lastTap<800) {
+    lastTap = now;
+    extra++;
+    note('連打を1問に戻したで。');
+    countExtra.textContent = '+'+extra+'問追加';
+    countExtra.hidden = false;
+    return;
+  }
+  endBurst();
+  lastTap = now;
+  addAnswers(1);
+};
+countExtra.onclick = () => {
+  checkDay();
+  if (!extra) return;
+  const amount = extra;
+  endBurst();
+  addAnswers(amount);
+  get('add').focus({preventScroll:true});
+};
+function addAnswers(amount) {
+  const before = today();
+  const high = Math.max(before,mission.peak);
+  const previousHigh = entries.length + high - before;
+  const now = Date.now();
+  for (let i=0;i<amount;i++) {
+    if (mission.auto && mission.claimed && before+i>=mission.peak) nextPlan();
+    entries.push(date);
+    Bandit.answer(mission.lab,entries.length,now);
+  }
   record();
   saveMission();
   draw();
-  if (restored) {
+  if (before+amount<=high) {
     note(earned() ? '未受け取りのごほうびがあるで！' :
          today()===mission.start ? '受け取り済みの分が戻ったで。次からカウント！' :
-         '取り消した1問を記録し直したで。');
+         '取り消した'+amount+'問を記録し直したで。');
     celebrate('step');
     return;
   }
-  const levelUp = entries.length%5===0;
-  const cleared = earned() && progress()===mission.target;
+  const levelUp = Math.floor(entries.length/5)>Math.floor(previousHigh/5);
+  const cleared = earned() && high<mission.start+mission.target;
   const message = levelUp && cleared ? '進化＆ごほうび解放！' :
     levelUp ? '魔法陣が進化したで！' :
     cleared ? '達成！ 宝箱を開けよ！' :
     today()===1 ? '最初の1問がいちばん偉い！' :
     entries.length%5===4 ? 'あと1問で魔法陣が進化！' :
     praise[(entries.length-1)%praise.length];
-  note('+10 XP！ '+message);
+  note('+'+amount*10+' XP！ '+message);
   celebrate(levelUp ? 'level' : cleared ? 'goal' : 'step');
-};
+}
 get('undo').onclick = () => {
   checkDay();
   const index = entries.lastIndexOf(date);
@@ -262,11 +309,23 @@ get('claim').onclick = () => {
 const editor = get('editor');
 const custom = get('custom');
 const target = get('target');
-for (const name of Object.values(ideas)) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.textContent = name;
-  get('ideas').append(button);
+function rewardGroups(lab) {
+  return lab.custom.length ? {...Bandit.groups,'自作':lab.custom.slice().reverse()} : Bandit.groups;
+}
+function showCategories() {
+  const groups = Object.entries(rewardGroups(mission.lab));
+  const categories = get('categories');
+  categories.replaceChildren();
+  function select(index) {
+    setPressed(categories,index);
+    get('ideas').replaceChildren(...groups[index][1].map(name=>button(name,()=>{
+      custom.value = name;
+      updateEditor();
+    })));
+    updateEditor();
+  }
+  groups.forEach(([title],i)=>categories.append(button(title,()=>select(i))));
+  select(Math.max(0,groups.findIndex(([,names])=>names.includes(custom.value))));
 }
 function updateEditor() {
   get('editor-title').textContent = mission.claimed ? '次のごほうびを設定' : 'ごほうびを設定';
@@ -278,7 +337,6 @@ function updateEditor() {
   for (const b of get('goals').children) b.setAttribute('aria-pressed',parseInt(b.textContent,10)===target.valueAsNumber);
 }
 for (const b of get('goals').children) b.onclick = () => { target.value=parseInt(b.textContent,10); updateEditor(); };
-for (const b of get('ideas').children) b.onclick = () => { custom.value=b.textContent; updateEditor(); };
 target.oninput = custom.oninput = updateEditor;
 get('edit').onclick = get('again').onclick = () => {
   if (mission.auto) openProposal();
@@ -289,8 +347,9 @@ function openManual() {
   checkDay();
   custom.value = mission.name;
   target.value = mission.target;
-  updateEditor();
+  showCategories();
   editor.showModal();
+  editor.scrollTop = 0;
 }
 get('reward-form').onsubmit = event => {
   event.preventDefault();
@@ -473,19 +532,25 @@ function renderPool() {
   const box = get('candidates');
   box.replaceChildren();
   const enabled = Bandit.pool(draft);
-  for (const name of [...Bandit.defaults,...draft.custom]) {
-    const label = element('label','');
-    const input = document.createElement('input');
-    input.type = 'checkbox';
-    input.checked = enabled.includes(name);
-    input.onchange = () => {
-      const inputs = [...box.querySelectorAll('input')];
-      if (!inputs.some(i=>i.checked)) input.checked = true;
-      draft.excluded = inputs.filter(i=>!i.checked).map(i=>i.parentElement.textContent);
-      refreshProposal();
-    };
-    label.append(input,document.createTextNode(name));
-    box.append(label);
+  for (const [title,names] of Object.entries(rewardGroups(draft))) {
+    const section = element('fieldset','');
+    section.append(element('legend',title));
+    for (const name of names) {
+      const label = element('label','');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.value = name;
+      input.checked = enabled.includes(name);
+      input.onchange = () => {
+        const inputs = [...box.querySelectorAll('input')];
+        if (!inputs.some(i=>i.checked)) input.checked = true;
+        draft.excluded = inputs.filter(i=>!i.checked).map(i=>i.value);
+        refreshProposal();
+      };
+      label.append(input,document.createTextNode(name));
+      section.append(label);
+    }
+    box.append(section);
   }
 }
 function openProposal() {
@@ -644,5 +709,57 @@ get('forget-yes').onclick = () => {
   draw();
 };
 
+watchMidnight();
 draw();
 greeting();
+
+// An installed web app can stay alive across deployments. Offer an update
+// on return without interrupting a session or clearing local storage.
+if (/^https?:$/.test(location.protocol) && document.querySelector('link[rel="manifest"]')) {
+  const version = Number(document.querySelector('meta[name="app-version"]').content);
+  const status = get('version-label');
+  const check = get('check-version');
+  const update = get('new-version');
+  let checkedAt = -Infinity;
+  let latest = version;
+  get('version-panel').hidden = false;
+  status.textContent = '一問錬成 v'+version;
+  function install() {
+    if (!get('storage').hidden) {
+      status.textContent = '記録を保存できないため更新を見送りました。';
+      return;
+    }
+    const url = new URL(location.href);
+    url.searchParams.set('v',latest);
+    location.replace(url.href);
+  }
+  async function checkVersion(manual=false) {
+    if (document.hidden || check.disabled || latest>version) return;
+    if (!manual && Date.now()-checkedAt<300000) return;
+    checkedAt = Date.now();
+    check.disabled = true;
+    const timeout = new AbortController();
+    const timer = setTimeout(()=>timeout.abort(),8000);
+    try {
+      const response = await fetch('./index.html?check='+checkedAt,{cache:'no-store',signal:timeout.signal});
+      if (!response.ok) throw Error();
+      const match = (await response.text()).match(/<meta name="app-version" content="(\d+)"/);
+      if (!match) throw Error();
+      if (Number(match[1])>version) {
+        latest = Number(match[1]);
+        status.textContent = '新版 v'+latest+' があります';
+        check.textContent = '新版に更新';
+        update.hidden = false;
+      } else if (manual) status.textContent = 'v'+version+' は最新版です';
+    } catch {
+      if (manual) status.textContent = '更新を確認できませんでした。';
+    } finally {
+      clearTimeout(timer);
+      check.disabled = false;
+    }
+  }
+  update.onclick = install;
+  check.onclick = ()=>latest>version ? install() : checkVersion(true);
+  window.addEventListener('pageshow',()=>checkVersion());
+  document.addEventListener('visibilitychange',()=>checkVersion());
+}

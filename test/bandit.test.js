@@ -80,7 +80,7 @@ test('cold start rotates untried rewards and alternatives visit each candidate',
   assert.notEqual(choice.name,tea);
   assert.equal(choice.strategy,'初期ルール');
   const seen = new Set();
-  for (let i=0;i<4;i++) {
+  for (let i=0;i<B.pool(lab).length;i++) {
     seen.add(choice.name);
     choice = B.suggest(lab,normal,now,Math.random,choice);
   }
@@ -144,4 +144,23 @@ test('undo across two claims retracts the first return without inventing a failu
   const results = B.results(lab,now+35*minute);
   assert.equal(results[0].result,null);
   assert.equal(results[1].result,0);
+});
+
+test('end-of-day presets are opt-in and long exclusion lists survive reload',()=>{
+  const lab = B.read();
+  assert.equal(new Set(B.defaults).size,20);
+  for (const name of B.groups['締め']) assert(!B.pool(lab).includes(name));
+  for (let i=0;i<12;i++) B.remember(lab,'手作り'+i);
+  lab.excluded = [...B.defaults,...lab.custom.slice(0,-1)];
+  assert.deepEqual(B.pool(B.read(JSON.parse(JSON.stringify(lab)))),['手作り11']);
+  lab.excluded = [];
+  assert.equal(B.pool(B.read(lab)).length,32);
+});
+
+test('a curated legacy pool stays intact even when a custom reward becomes a preset',()=>{
+  const name = B.groups['遊び'][0];
+  const lab = B.read({excluded:B.groups['定番'].slice(1),custom:[name,'ねる！']});
+  assert.deepEqual(B.pool(lab),[tea,name,'ねる！']);
+  assert.deepEqual(lab.custom,['ねる！']);
+  assert.deepEqual(B.read(lab),lab);
 });

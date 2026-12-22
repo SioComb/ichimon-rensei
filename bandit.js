@@ -9,18 +9,35 @@ const Bandit = (() => {
     const h = new Date(now+9*60*minute).getUTCHours();
     return h<5 || h>=21 ? 3 : h<12 ? 0 : h<17 ? 1 : 2;
   };
-  const defaults = ['好きな飲み物','好きな動画を1本','気兼ねなく5分休憩','おやつタイム'];
+  // Keep the original four in order for saves that still use preset keys.
+  const groups = {
+    '定番': ['好きな飲み物','好きな動画を1本','気兼ねなく5分休憩','おやつタイム'],
+    'ひと息': ['好きな曲を1曲','目を閉じて1分','のびのびストレッチ','外で深呼吸'],
+    '遊び': ['マンガを1話','ゲームを1戦','推しの写真を眺める','5分だけ落書き'],
+    'おいしい': ['チョコをひとかけ','アイスを食べる','とっておきの紅茶','好きな果物をひと皿'],
+    '締め': ['今日はもう寝る','ゆっくりお風呂','映画を1本','趣味に30分没頭']
+  };
+  const defaults = Object.values(groups).flat();
   const validName = name => typeof name==='string' && name.trim() && name.length<=48;
   function read(data) {
     const list = value => Array.isArray(value) ? value : [];
+    const custom = [...new Set(list(data?.custom).filter(validName))];
+    const excluded = list(data?.excluded).filter(validName);
+    // Respect a previously curated shortlist. End-of-day ideas are opt-in.
+    if (data?.catalogSize!==defaults.length) {
+      const added = excluded.length ? defaults.slice(data?.catalogSize || 4) : groups['締め'];
+      excluded.push(...added.filter(name=>!custom.includes(name)));
+    }
+    const savedCustom = custom.filter(name=>!defaults.includes(name)).slice(-12);
     return {
+      catalogSize: defaults.length,
       trials: list(data?.trials).filter(t=>validName(t?.name) && Number.isFinite(t.at) &&
         Number.isInteger(t.target) && t.target>0 && t.target<=999).slice(-200).map(t=>({
           ...t, rating:[0,.5,1].includes(t.rating) ? t.rating : null
         })),
       times: list(data?.times).filter(t=>Number.isFinite(t?.at) && Number.isInteger(t.n)).slice(-500),
-      custom: [...new Set(list(data?.custom).filter(validName))].slice(-12),
-      excluded: list(data?.excluded).filter(validName).slice(-16),
+      custom: savedCustom,
+      excluded: [...new Set(excluded)].filter(name=>defaults.includes(name) || savedCustom.includes(name)),
       epsilon: Number.isInteger(data?.epsilon) && data.epsilon>=0 && data.epsilon<=50 ? data.epsilon : 15,
       pause: Number.isFinite(data?.pause) ? data.pause : 0
     };
@@ -172,6 +189,6 @@ const Bandit = (() => {
       rate:tracked.length ? Math.round(100*returns/tracked.length) : null,
       satisfaction:rated.length ? Math.round(100*rated.reduce((sum,t)=>sum+t.rating,0)/rated.length) : null};
   }
-  return {read, pool, windowMs, defaults, remember, slots, moods, context, suggest, claim, answer, undo, results, summary};
+  return {read, pool, windowMs, groups, defaults, remember, slots, moods, context, suggest, claim, answer, undo, results, summary};
 })();
 if (typeof module!=='undefined') module.exports = Bandit;
