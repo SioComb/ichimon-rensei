@@ -24,25 +24,38 @@ function save(suffix, value) {
   catch { get('storage').hidden = false; }
 }
 
-const saved = load('', []);
-let entries = Array.isArray(saved) ? saved.filter(x=>typeof x==='string') : [];
+function readEntries() {
+  const saved = load('', []);
+  return Array.isArray(saved) ? saved.filter(x=>typeof x==='string') : [];
+}
+let entries = readEntries();
 let date = day();
 const today = () => entries.filter(x=>x===date).length;
-const old = load('-mission', {});
-// Older versions stored a preset key and a claim date, without a round offset.
-const mission = {
-  date,
-  target: Number.isInteger(old.target) && old.target>=1 && old.target<=999 ? old.target : 3,
-  name: (typeof old.name==='string' && old.name.trim().slice(0,48)) ||
-        (Object.hasOwn(ideas, old.prize) ? ideas[old.prize] : ideas.tea),
-  claimed: old.claimedOn===date || (old.date===date && old.claimed===true),
-  start: old.date===date && Number.isInteger(old.start) ? Math.max(0,Math.min(old.start,today())) :
-         old.claimedOn===date ? today() : 0
-};
+function readMission(old) {
+  // Older versions stored a preset key and a claim date, without a round offset.
+  return {
+    date,
+    target: Number.isInteger(old.target) && old.target>=1 && old.target<=999 ? old.target : 3,
+    name: (typeof old.name==='string' && old.name.trim().slice(0,48)) ||
+          (Object.hasOwn(ideas, old.prize) ? ideas[old.prize] : ideas.tea),
+    claimed: old.claimedOn===date || (old.date===date && old.claimed===true),
+    // Number of today's questions already spent on rewards. An undo can
+    // legitimately leave fewer recorded questions, even across a reload.
+    start: old.date===date && Number.isSafeInteger(old.start) ? Math.max(0,old.start) :
+           old.claimedOn===date ? today() : 0,
+    peak: old.date===date && Number.isSafeInteger(old.peak) ? Math.max(0,old.peak) : 0
+  };
+}
+const previousMission = load('-mission', {});
+let mission = readMission(previousMission);
 function saveMission() { save('-mission', JSON.stringify(mission)); }
-if (old.claimedOn===date) saveMission();
+if (previousMission.claimedOn===date) saveMission();
 function record() { save('', JSON.stringify(entries)); }
-const progress = () => today()-mission.start;
+const progress = () => Math.max(0,today()-mission.start);
+function correctionHint() {
+  const missing = mission.start-today();
+  return missing>0 ? '次の'+missing+'問は受け取り済みの分なので、進捗には入りません。' : '';
+}
 const earned = () => !mission.claimed && progress()>=mission.target;
 const note = text => { get('note').textContent = text; };
 
@@ -58,7 +71,7 @@ function draw() {
   [...get('pips').children].forEach((el,i)=>el.classList.toggle('lit',i<count%5));
   magic.evolve(level);
   get('undo').disabled = !today();
-  get('reset').disabled = !count && !mission.claimed;
+  get('reset').disabled = !count && !mission.claimed && !mission.start && !mission.peak;
   const done = mission.claimed;
   const ready = earned();
   const value = done ? mission.target : Math.min(progress(),mission.target);
@@ -68,6 +81,9 @@ function draw() {
   get('progress').max = mission.target;
   get('progress').value = value;
   get('goaltext').textContent = value+' / '+mission.target+' 問';
+  const hint = correctionHint();
+  get('correction').textContent = hint;
+  get('correction').hidden = !hint;
   get('claim').hidden = !ready;
   get('again').hidden = !done;
   get('edit').hidden = done;
@@ -81,7 +97,7 @@ function greeting() {
 function checkDay() {
   if (date===day()) return;
   date = day();
-  Object.assign(mission, {date, start:0, claimed:false});
+  Object.assign(mission, {date, start:0, peak:0, claimed:false});
   saveMission();
   draw();
   greeting();
@@ -92,6 +108,22 @@ function watchMidnight() {
   const dayMs = 86400000;
   setTimeout(watchMidnight, dayMs - (Date.now()+9*3600000)%dayMs + 100);
 }
+// An undo in another open tab must not overwrite a more recent claim.
+function syncStudy() {
+  if (!get('storage').hidden) return;
+  date = day();
+  entries = readEntries();
+  mission = readMission(load('-mission', {}));
+  draw();
+  greeting();
+  if (get('editor').open) updateEditor();
+}
+window.addEventListener('storage', event => {
+  if (event.key===key || event.key===key+'-mission') syncStudy();
+});
+window.addEventListener('pageshow', event => {
+  if (event.persisted) syncStudy();
+});
 window.addEventListener('focus', checkDay);
 document.addEventListener('visibilitychange', checkDay);
 watchMidnight();
@@ -161,9 +193,17 @@ const praise = [
 ];
 get('add').onclick = () => {
   checkDay();
+  const restored = today()<mission.peak;
   entries.push(date);
   record();
   draw();
+  if (restored) {
+    note(earned() ? '未受け取りのごほうびがあるで！' :
+         today()===mission.start ? '受け取り済みの分が戻ったで。次からカウント！' :
+         '取り消した1問を記録し直したで。');
+    celebrate('step');
+    return;
+  }
   const levelUp = entries.length%5===0;
   const cleared = earned() && progress()===mission.target;
   const message = levelUp && cleared ? '進化＆ごほうび解放！' :
@@ -179,12 +219,11 @@ get('undo').onclick = () => {
   checkDay();
   const index = entries.lastIndexOf(date);
   if (index<0) return;
+  // Remember the count before undo so re-entering it cannot replay a milestone.
+  mission.peak = Math.max(mission.peak,today());
+  saveMission();
   entries.splice(index,1);
   record();
-  if (mission.start>today()) {
-    mission.start = today();
-    saveMission();
-  }
   magic.stop();
   magic.stopSound();
   draw();
@@ -214,7 +253,9 @@ for (const name of Object.values(ideas)) {
 }
 function updateEditor() {
   get('editor-title').textContent = mission.claimed ? '次のごほうびを設定' : 'ごほうびを設定';
-  get('hint').textContent = progress() ? '今回の '+progress()+' 問はそのまま引き継ぐで。' : '設定したら、次の1問からスタート！';
+  get('hint').textContent = correctionHint() || (progress()
+    ? '今回の '+progress()+' 問はそのまま引き継ぐで。'
+    : '設定したら、次の1問からスタート！');
   custom.setCustomValidity(custom.value.trim() ? '' : 'ごほうびを入力してね。');
   for (const b of get('ideas').children) b.setAttribute('aria-pressed',b.textContent===custom.value.trim());
   for (const b of get('goals').children) b.setAttribute('aria-pressed',parseInt(b.textContent,10)===target.valueAsNumber);
@@ -233,6 +274,7 @@ get('reward-form').onsubmit = event => {
   event.preventDefault();
   checkDay();
   if (!custom.value.trim() || !target.validity.valid) return;
+  const wasEarned = earned();
   mission.name = custom.value.trim();
   mission.target = target.valueAsNumber;
   mission.claimed = false;
@@ -241,8 +283,8 @@ get('reward-form').onsubmit = event => {
   draw();
   if (earned()) {
     note('目標達成！ ごほうび解放や！');
-    celebrate('goal');
-  } else note('あと'+(mission.target-progress())+'問でごほうびやで！');
+    if (!wasEarned) celebrate('goal');
+  } else note('あと'+(mission.start+mission.target-today())+'問でごほうびやで！');
   get('add').focus();
 };
 
@@ -254,6 +296,7 @@ get('erase').onclick = () => {
   get('options').close();
   entries = [];
   mission.start = 0;
+  mission.peak = 0;
   mission.claimed = false;
   record();
   saveMission();
