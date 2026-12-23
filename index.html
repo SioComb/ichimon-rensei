@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="app-version" content="11">
+  <meta name="app-version" content="12">
   <meta name="color-scheme" content="dark">
   <meta name="apple-mobile-web-app-title" content="一問錬成">
   <link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/icon-32.png">
   <link rel="manifest" href="site.webmanifest">
   <title>一問錬成 | Python実践試験</title>
-  <link rel="stylesheet" href="style.css?v=11">
+  <link rel="stylesheet" href="style.css?v=12">
   <script src="magic.js?v=5" defer></script>
   <script src="bandit.js?v=4" defer></script>
-  <script src="study.js?v=11" defer></script>
+  <script src="study.js?v=12" defer></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -72,15 +72,17 @@
         <div><strong id="today">0</strong> 問</div>
         <i aria-hidden="true"></i>
       </div>
-      <div class="sigil" id="sigil">
-        <div id="rings" aria-hidden="true"></div>
-        <div class="level">
-          <span>LEVEL</span>
-          <strong id="level">1</strong>
-          <div id="pips" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-          <div id="next">次まで 5 問</div>
+      <div class="sigil-frame">
+        <div class="sigil" id="sigil">
+          <div id="rings" aria-hidden="true"></div>
+          <div class="level">
+            <span>LEVEL</span>
+            <strong id="level">1</strong>
+            <div id="pips" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+            <div id="next">次まで 5 問</div>
+          </div>
+          <div id="effects" aria-hidden="true"></div>
         </div>
-        <div id="effects" aria-hidden="true"></div>
       </div>
       <div class="stat">
         <svg class="icon" aria-hidden="true"><use href="#star"/></svg>
@@ -111,7 +113,7 @@
         <div class="details">
           <div class="row">
             <h2 id="mission-title">今回のごほうび</h2>
-            <button id="edit"><svg class="icon" aria-hidden="true"><use href="#pen"/></svg>変更</button>
+            <button id="edit"><svg class="icon" aria-hidden="true"><use href="#pen"/></svg><span>変更</span></button>
           </div>
           <div class="row">
             <strong id="prize"></strong>
@@ -121,7 +123,7 @@
           <small id="correction" role="status" hidden></small>
         </div>
         <details id="decision" class="wide" hidden>
-          <summary id="decision-label"></summary>
+          <summary id="decision-label">ルーンの判断<span id="decision-method"></span></summary>
           <span id="decision-text"></span>
         </details>
         <div id="break-tip" class="wide" hidden>
@@ -138,15 +140,27 @@
           <small id="intent-note" role="status"></small>
         </div>
         <button id="claim" class="gold" hidden>ごほうびを受け取る</button>
-        <button id="again" hidden>次のごほうびを設定</button>
+        <div id="reward-actions" hidden>
+          <button id="review" aria-haspopup="dialog" aria-controls="review-panel">評価・休憩</button>
+          <button id="again" hidden>次のごほうびを設定</button>
+        </div>
       </section>
-      <button id="undo" disabled>
+      <button id="undo" disabled title="直前の1問を取り消す" aria-label="直前の1問を取り消す">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 10l6 6m-6-6h11a6 6 0 0 1 0 12h-2"/></svg>
-        直前の1問を取り消す
+        <span>直前の1問を取り消す</span>
       </button>
       <p id="storage" role="alert" hidden>このブラウザでは保存できません。ページを閉じると変更が消えます。</p>
     </div>
   </main>
+  <dialog id="review-panel" class="companion-panel" aria-labelledby="review-title">
+    <div class="row">
+      <h2 id="review-title">評価・休憩</h2>
+      <button data-close aria-label="閉じる" class="close">×</button>
+    </div>
+    <p id="review-name"></p>
+    <div id="review-body"></div>
+    <div class="actions"><button class="gold" data-close>閉じる</button></div>
+  </dialog>
   <dialog id="proposal" class="companion-panel" aria-labelledby="proposal-title">
     <div class="row">
       <h2 id="proposal-title">ルーンにおまかせ</h2>
@@ -183,7 +197,7 @@
       </form>
       <small>手動で設定したものも含め、最近の自作候補12件を保存します。変更は決定時に反映されます。</small>
     </details>
-    <p>受け取った後は、次の1問で新しい目標を自動設定。いつでも手動に戻せます。</p>
+    <p id="auto-help">受け取り後は次の1問で新しい目標を自動設定します。</p>
     <div class="actions">
       <button id="another">別の案</button>
       <button id="accept" class="gold">これでいく</button>
@@ -229,18 +243,20 @@
   </dialog>
   <dialog id="editor" aria-labelledby="editor-title">
     <form id="reward-form">
-      <h2 id="editor-title">ごほうびを設定</h2>
-      <label for="target">何問やったら？</label>
-      <div class="choices" id="goals">
-        <button type="button">1問</button><button type="button">3問</button>
-        <button type="button">5問</button><button type="button">10問</button>
+      <h2 id="editor-title" tabindex="-1" autofocus>ごほうびを設定</h2>
+      <div class="goal-settings">
+        <label for="target">何問やったら？</label>
+        <div class="choices" id="goals">
+          <button type="button">1問</button><button type="button">3問</button>
+          <button type="button">5問</button><button type="button">10問</button>
+        </div>
+        <div class="interval-slider">
+          <span>1問</span>
+          <input id="manual-interval" type="range" min="1" max="10" step="1" aria-label="ごほうびの間隔を1〜10問で選ぶ">
+          <span>10問</span>
+        </div>
+        <div class="number"><input id="target" type="number" min="1" max="999" required inputmode="numeric"> 問</div>
       </div>
-      <div class="interval-slider">
-        <span>1問</span>
-        <input id="manual-interval" type="range" min="1" max="10" step="1" aria-label="ごほうびの間隔を1〜10問で選ぶ">
-        <span>10問</span>
-      </div>
-      <div class="number"><input id="target" type="number" min="1" max="999" required inputmode="numeric"> 問</div>
       <label for="custom">ごほうび</label>
       <input id="custom" required maxlength="48" placeholder="例）推しの配信を観る" autocomplete="off">
       <div class="choices" id="categories" role="group" aria-label="ごほうびの種類"></div>

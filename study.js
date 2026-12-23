@@ -90,8 +90,10 @@ function draw() {
   get('correction').textContent = hint;
   get('correction').hidden = !hint;
   get('claim').hidden = !ready;
+  get('reward-actions').hidden = !done;
   get('again').hidden = !done;
   get('edit').hidden = done;
+  positionEdit();
   drawModes();
 }
 
@@ -312,7 +314,7 @@ get('claim').onclick = () => {
   draw();
   note('ごほうび獲得！ ゆっくり楽しんでな。');
   celebrate('claim');
-  get('again').focus();
+  get('again').focus({preventScroll:true});
 };
 
 const editor = get('editor');
@@ -465,11 +467,44 @@ function addRating(parent, t) {
   });
   setPressed(parent,t.rating==null ? -1 : t.rating*2);
 }
+// The same feedback controls stay inline on desktop and open on demand on phones.
+const reviewPanel = get('review-panel');
+const compactScreen = matchMedia('(max-width: 740px)');
+get('review').onclick = () => {
+  checkDay();
+  if (!get('feedback').hidden) reviewPanel.showModal();
+};
+function positionEdit() {
+  const edit = get('edit');
+  const below = compactScreen.matches && !mission.claimed && !earned() && !mission.plan;
+  if (below===(edit.parentElement===get('mission'))) return;
+  if (below) get('claim').before(edit);
+  else get('mission-title').after(edit);
+  edit.querySelector('span').textContent = below ? 'ごほうびを変更' : '変更';
+}
+function positionControls() {
+  positionEdit();
+  if (compactScreen.matches) {
+    get('sound').before(get('undo'));
+    get('review-body').append(get('feedback'));
+  } else {
+    reviewPanel.close();
+    get('storage').before(get('undo'));
+    get('claim').before(get('feedback'));
+  }
+}
+positionControls();
+compactScreen.addEventListener('change',positionControls);
 function renderFeedback() {
   const t = mission.lab.trials.at(-1);
   const visible = mission.claimed && t;
   get('feedback').hidden = !visible;
-  if (!visible) return;
+  get('review').hidden = !visible;
+  if (!visible) {
+    reviewPanel.close();
+    return;
+  }
+  get('review-name').textContent = t.name;
   addRating(get('rating'), t);
   get('intent').hidden = !!t.back;
   get('rest').setAttribute('aria-pressed',!!t.rest);
@@ -477,6 +512,8 @@ function renderFeedback() {
   updateIntent(t);
 }
 function updateIntent(t) {
+  const resting = t.rest && !t.back && !Bandit.longBreak(t,Date.now());
+  get('review').textContent = t.finished ? '本日終了' : resting ? '休憩中' : '評価・休憩';
   get('intent-note').textContent = t.finished ? '今日はお疲れさま！ 再開率には含めへんで。' :
     t.back ? 'おかえり！ 再開を記録したで。' :
     Bandit.longBreak(t,Date.now()) ? '休憩から60分経ったで。次の提案の参考にするな。' :
@@ -491,7 +528,7 @@ function drawModes() {
   const reason = get('decision');
   reason.hidden = !mission.plan || mission.claimed;
   if (!reason.hidden) {
-    get('decision-label').textContent = 'ルーンの判断 · '+mission.plan.strategy;
+    get('decision-method').textContent = ' · '+mission.plan.strategy;
     get('decision-text').textContent = mission.plan.reason;
   } else {
     reason.open = false;
