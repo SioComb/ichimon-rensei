@@ -32,20 +32,22 @@ let entries = readEntries();
 let date = day();
 const today = () => entries.filter(x=>x===date).length;
 function readMission(old) {
-  // Older versions stored a preset key and a claim date, without a round offset.
+  const lab = Bandit.read(old.lab);
+  // v12 spent only the target, leaving excess answers available for reclaims.
+  // Recover the actual boundary without losing work done after that claim.
+  const savedStart = old.date===date && Number.isSafeInteger(old.start) ? old.start :
+                     old.claimedOn===date ? today() : 0;
   return {
     date,
     auto: old.auto===true,
     plan: old.auto && old.date===date ? old.plan : null,
-    lab: Bandit.read(old.lab),
+    lab,
     target: Number.isInteger(old.target) && old.target>=1 && old.target<=999 ? old.target : 3,
     name: (typeof old.name==='string' && old.name.trim().slice(0,48)) ||
           (Object.hasOwn(ideas, old.prize) ? ideas[old.prize] : ideas.tea),
     claimed: old.claimedOn===date || (old.date===date && old.claimed===true),
-    // Number of today's questions already spent on rewards. An undo can
-    // legitimately leave fewer recorded questions, even across a reload.
-    start: old.date===date && Number.isSafeInteger(old.start) ? Math.max(0,old.start) :
-           old.claimedOn===date ? today() : 0,
+    // Keep the saved boundary even when the user clears the experiment log.
+    start: Math.max(savedStart, Bandit.claimedToday(lab,entries.length-today(),Date.now())),
     peak: old.date===date && Number.isSafeInteger(old.peak) ? Math.max(0,old.peak) : 0
   };
 }
@@ -304,12 +306,12 @@ get('undo').onclick = () => {
 get('claim').onclick = () => {
   checkDay();
   if (!earned()) return;
-  // An answer undone before the claim cannot count as a new return.
-  const highWater = entries.length + Math.max(0,mission.peak-today());
-  Bandit.claim(mission.lab,mission,situation(),highWater,Date.now());
+  const now = Date.now();
+  const previousTotal = entries.length-today();
+  const highWater = previousTotal + Math.max(today(),mission.peak);
+  Bandit.claim(mission.lab,mission,situation(),highWater,now);
   mission.claimed = true;
-  // Reserve the completed questions. Extra work goes toward the next round.
-  mission.start += mission.target;
+  mission.start = Bandit.claimedToday(mission.lab,previousTotal,now);
   saveMission();
   draw();
   note('ごほうび獲得！ ゆっくり楽しんでな。');

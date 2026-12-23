@@ -272,3 +272,30 @@ test('SNS is available with default settings and respects previous shortlists',(
   assert.deepEqual(duplicate.custom,[]);
   assert.equal(B.pool(duplicate).filter(n=>n===chosen).length,1);
 });
+
+test('switching from 3 to 5 after claiming a batch starts at zero, including v12 saves',()=>{
+  const lab = B.read();
+  const prior = 56;
+  B.claim(lab,reward,normal,prior+250,now);
+  lab.fixedInterval = 5;
+  const restored = B.read(JSON.parse(JSON.stringify(lab)));
+  const start = B.claimedToday(restored,prior,now+minute);
+  assert.equal(start,250);
+  const goal = plan(restored).target;
+  assert.equal(goal,5);
+  assert.ok(254-start<goal);
+  assert.equal(255-start,goal);
+  B.claim(restored,{...reward,target:goal},normal,prior+255,now+2*minute);
+  assert.equal(B.claimedToday(restored,prior,now+3*minute),255);
+});
+
+test('the claim boundary survives undo and expires at midnight in Japan',()=>{
+  const lab = B.read();
+  const midnight = Date.parse('2026-08-10T00:00:00+09:00');
+  assert.equal(B.claimedToday(lab,10,now),0);
+  B.claim(lab,reward,normal,18,midnight-1000);
+  B.undo(lab,18);
+  assert.equal(B.claimedToday(lab,10,midnight-1),8);
+  assert.equal(B.claimedToday(lab,18,midnight),0);
+  assert.equal(B.claimedToday(lab,10,midnight),0);
+});

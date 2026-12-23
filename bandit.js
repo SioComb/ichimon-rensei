@@ -187,6 +187,13 @@ const Bandit = (() => {
     if (lab.trials.length>200) lab.trials.shift();
     return t;
   }
+  // A claim records the lifetime high-water count, including any answers
+  // undone before the claim. Only subsequent answers can earn another reward.
+  function claimedToday(lab, previousTotal, now) {
+    const last = lab.trials.at(-1);
+    if (!last || dayIndex(last.at)!==dayIndex(now) || !Number.isSafeInteger(last.n)) return 0;
+    return Math.max(0,last.n-previousTotal);
+  }
   function answer(lab, n, now) {
     lab.times.push({n,at:now});
     if (lab.times.length>500) lab.times.shift();
@@ -211,6 +218,6 @@ const Bandit = (() => {
       rate:tracked.length ? Math.round(100*returns/tracked.length) : null,
       satisfaction:rated.length ? Math.round(100*rated.reduce((sum,t)=>sum+t.rating,0)/rated.length) : null};
   }
-  return {read, pool, deadline, longBreak, groups, defaults, remember, slots, moods, context, suggest, claim, answer, undo, results, summary};
+  return {read, pool, deadline, longBreak, groups, defaults, remember, slots, moods, context, suggest, claim, claimedToday, answer, undo, results, summary};
 })();
 if (typeof module!=='undefined') module.exports = Bandit;
