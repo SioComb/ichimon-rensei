@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="app-version" content="10">
+  <meta name="app-version" content="11">
   <meta name="color-scheme" content="dark">
   <meta name="apple-mobile-web-app-title" content="一問錬成">
   <link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/icon-32.png">
   <link rel="manifest" href="site.webmanifest">
   <title>一問錬成 | Python実践試験</title>
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="style.css?v=11">
   <script src="magic.js?v=5" defer></script>
-  <script src="bandit.js?v=3" defer></script>
-  <script src="study.js?v=9" defer></script>
+  <script src="bandit.js?v=4" defer></script>
+  <script src="study.js?v=11" defer></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -154,6 +154,19 @@
     </div>
     <h3>今の調子は？</h3>
     <div class="choices" id="mood" role="group" aria-label="今の調子"></div>
+    <div class="interval-heading row">
+      <label for="interval">ごほうびの間隔</label>
+      <div class="choices" id="interval-mode" role="group" aria-label="間隔の決め方">
+        <button id="adaptive" type="button">自動</button>
+        <button id="fixed" type="button">固定</button>
+      </div>
+    </div>
+    <div class="interval-slider">
+      <span>1問</span>
+      <input id="interval" type="range" min="1" max="10" step="1" aria-describedby="interval-hint">
+      <span>10問</span>
+    </div>
+    <small id="interval-hint"></small>
     <div id="suggestion" aria-live="polite">
       <div class="row"><span id="situation"></span><span id="strategy"></span></div>
       <div class="offer"><strong id="offer-count"></strong><span id="offer-prize"></span></div>
@@ -185,7 +198,7 @@
       <div class="row"><strong>被験者の特性</strong><span id="sample-count"></span></div>
       <div class="explain"><img src="assets/rune.svg" alt="ルーン" width="52" height="52"><span id="finding"></span></div>
       <div class="metrics">
-        <div>推奨間隔<strong id="spacing"></strong></div>
+        <div><span id="spacing-label">推奨間隔</span><strong id="spacing"></strong></div>
         <div>再開率<strong id="return-rate"></strong></div>
         <div>満足度<strong id="satisfaction"></strong></div>
       </div>
@@ -222,6 +235,11 @@
         <button type="button">1問</button><button type="button">3問</button>
         <button type="button">5問</button><button type="button">10問</button>
       </div>
+      <div class="interval-slider">
+        <span>1問</span>
+        <input id="manual-interval" type="range" min="1" max="10" step="1" aria-label="ごほうびの間隔を1〜10問で選ぶ">
+        <span>10問</span>
+      </div>
       <div class="number"><input id="target" type="number" min="1" max="999" required inputmode="numeric"> 問</div>
       <label for="custom">ごほうび</label>
       <input id="custom" required maxlength="48" placeholder="例）推しの配信を観る" autocomplete="off">
@@ -239,7 +257,7 @@
     <h3>AIが人類を強化学習するサイト</h3>
     <p>手元の問題を解いたら「1問やった」を押そう。間違えても、解説を読んで納得したら OK！</p>
     <p>1問につき 10 XP。累計5問ごとに魔法陣が進化。Lv.10・50・100・500・999 では特別な装飾が加わるで。ごほうびは受け取ったら何度でも再設定できるで。</p>
-    <p>「おまかせ」でルーンが次のごほうびと問題数を提案。「実験室」で相性や再開率を確認できます。手動の記録も学習に使います。</p>
+    <p>「おまかせ」でルーンが次のごほうびと問題数を提案。つまみを動かすと間隔を1〜10問で固定できます。「実験室」で相性や再開率を確認できます。手動の記録も学習に使います。</p>
     <p>「1問やった」を0.8秒未満の間隔で連打すると、最初の1問だけを記録します。まとめて解いたときは、次の操作の前に「追加」ボタンを押してください。</p>
     <label class="row">音量 <input type="range" id="volume" min="0" max="100" value="60"></label>
     <button id="test-sound" type="button">効果音をテスト</button>

@@ -148,13 +148,13 @@ test('undo across two claims retracts the first return without inventing a failu
 
 test('end-of-day presets are opt-in and long exclusion lists survive reload',()=>{
   const lab = B.read();
-  assert.equal(new Set(B.defaults).size,20);
+  assert.equal(new Set(B.defaults).size,24);
   for (const name of B.groups['締め']) assert(!B.pool(lab).includes(name));
   for (let i=0;i<12;i++) B.remember(lab,'手作り'+i);
   lab.excluded = [...B.defaults,...lab.custom.slice(0,-1)];
   assert.deepEqual(B.pool(B.read(JSON.parse(JSON.stringify(lab)))),['手作り11']);
   lab.excluded = [];
-  assert.equal(B.pool(B.read(lab)).length,32);
+  assert.equal(B.pool(B.read(lab)).length,B.defaults.length+12);
 });
 
 test('a curated legacy pool stays intact even when a custom reward becomes a preset',()=>{
@@ -226,4 +226,49 @@ test('old breaks without a start timestamp and intentional stops remain exempt',
   B.claim(lab,reward,normal,3,now-300*minute).rest = true;
   startRest(lab,now-100*minute).finished = true;
   assert.equal(B.summary(B.results(B.read(lab),now)).tracked,0);
+});
+
+test('a saved interval overrides mood, day, fatigue, exploration and alternative choices',()=>{
+  const contexts = [
+    normal, B.context(empty,0,'2026-08-03',now), B.context(empty,3,null,now,1),
+    B.context(empty,3,null,now,2), {...normal,long:true}, {...normal,slow:true}
+  ];
+  for (let fixedInterval=1;fixedInterval<=10;fixedInterval++) {
+    const lab = B.read({fixedInterval});
+    assert.equal(plan(lab).target,fixedInterval);
+    for (let i=0;i<3;i++) B.claim(lab,reward,normal,i,now).rating = 1;
+    const saved = B.read(JSON.parse(JSON.stringify(lab)));
+    for (const ctx of contexts) {
+      const choice = plan(saved,ctx);
+      assert.equal(choice.target,fixedInterval);
+      assert.equal(plan(saved,ctx,()=>0).target,fixedInterval);
+      const other = B.suggest(saved,ctx,now,()=>0,choice);
+      assert.notEqual(other.name,choice.name);
+      assert.equal(other.target,fixedInterval);
+    }
+  }
+});
+
+test('adaptive intervals remain the default and reject invalid saved values',()=>{
+  for (const fixedInterval of [undefined,null,0,-1,11,1.1,'4']) {
+    const lab = B.read({fixedInterval});
+    assert.equal(lab.fixedInterval,null);
+    assert.equal(plan(lab,B.context(lab,0,null,now)).target,1);
+    assert.equal(plan(lab,B.context(lab,4,null,now,1)).target,5);
+  }
+});
+
+test('SNS is available with default settings and respects previous shortlists',()=>{
+  const old = {catalogSize:20,excluded:[...B.groups['締め']]};
+  const updated = B.read(old);
+  assert.equal(B.groups.SNS.length,4);
+  for (const name of B.groups.SNS) assert(B.pool(updated).includes(name));
+  const shortlist = B.read({...old,excluded:[...old.excluded,tea]});
+  for (const name of B.groups.SNS) assert(!B.pool(shortlist).includes(name));
+  const chosen = B.groups.SNS[0];
+  shortlist.excluded = B.defaults.filter(n=>n!==chosen);
+  assert.equal(plan(B.read(shortlist)).name,chosen);
+  const duplicate = B.read({...old,custom:[chosen]});
+  assert.deepEqual(duplicate.custom,[]);
+  assert.equal(B.pool(duplicate).filter(n=>n===chosen).length,1);
 });

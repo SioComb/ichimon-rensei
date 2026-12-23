@@ -16,7 +16,8 @@ const Bandit = (() => {
     'ひと息': ['好きな曲を1曲','目を閉じて1分','のびのびストレッチ','外で深呼吸'],
     '遊び': ['マンガを1話','ゲームを1戦','推しの写真を眺める','5分だけ落書き'],
     'おいしい': ['チョコをひとかけ','アイスを食べる','とっておきの紅茶','好きな果物をひと皿'],
-    '締め': ['今日はもう寝る','ゆっくりお風呂','映画を1本','趣味に30分没頭']
+    '締め': ['今日はもう寝る','ゆっくりお風呂','映画を1本','趣味に30分没頭'],
+    'SNS': ['SNSを5分見る','SNSを10分見る','友だちに返信','勉強記録を投稿']
   };
   const defaults = Object.values(groups).flat();
   const validName = name => typeof name==='string' && name.trim() && name.length<=48;
@@ -26,12 +27,17 @@ const Bandit = (() => {
     const excluded = list(data?.excluded).filter(validName);
     // Respect a previously curated shortlist. End-of-day ideas are opt-in.
     if (data?.catalogSize!==defaults.length) {
-      const added = excluded.length ? defaults.slice(data?.catalogSize || 4) : groups['締め'];
-      excluded.push(...added.filter(name=>!custom.includes(name)));
+      const previous = defaults.slice(0,data?.catalogSize || 4);
+      const curated = excluded.some(name=>!groups['締め'].includes(name)) ||
+        previous.some(name=>groups['締め'].includes(name) && !excluded.includes(name));
+      const added = defaults.slice(previous.length);
+      excluded.push(...added.filter(name=>!custom.includes(name) && (curated || groups['締め'].includes(name))));
     }
     const savedCustom = custom.filter(name=>!defaults.includes(name)).slice(-12);
     return {
       catalogSize: defaults.length,
+      fixedInterval: Number.isInteger(data?.fixedInterval) && data.fixedInterval>=1 && data.fixedInterval<=10
+        ? data.fixedInterval : null,
       trials: list(data?.trials).filter(t=>validName(t?.name) && Number.isFinite(t.at) &&
         Number.isInteger(t.target) && t.target>0 && t.target<=999).slice(-200).map(t=>({
           ...t, rating:[0,.5,1].includes(t.rating) ? t.rating : null
@@ -134,7 +140,8 @@ const Bandit = (() => {
     const names = rotate ? available.filter(name=>name!==last.name) : available;
     const base = ctx.base;
     const safe = ctx.mood===2 || ctx.long || ctx.state==='start' || ctx.state==='return';
-    const targets = !trained || safe ? [base] : ctx.slow ? [2,1] : [base,1,2,3,5];
+    const targets = lab.fixedInterval ? [lab.fixedInterval] :
+      !trained || safe ? [base] : ctx.slow ? [2,1] : [base,1,2,3,5];
     const arms = [];
     const tried = new Set(lab.trials.map(t=>t.name));
     for (const name of names) {
@@ -158,7 +165,7 @@ const Bandit = (() => {
     const strategy = avoid ? '別の候補' : !trained ? '初期ルール' : explore ? '探索' : '活用';
     const {name,target} = chosen;
     const same = rows.filter(t=>t.name===name);
-    let reason = ctx.reason;
+    let reason = lab.fixedInterval ? '間隔は'+target+'問ごとに固定中。ごほうびはルーンが選ぶで。' : ctx.reason;
     if (rotate) reason = '前の休憩は長めやったな。今回は別のごほうびを試そか。';
     else if (explore) reason = 'いつもと違う組み合わせも試してみよか。';
     else if (trained && !safe && !ctx.slow) reason = '今の時間帯や調子に近い記録を重視したで。';

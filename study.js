@@ -318,6 +318,11 @@ get('claim').onclick = () => {
 const editor = get('editor');
 const custom = get('custom');
 const target = get('target');
+const manualInterval = get('manual-interval');
+manualInterval.oninput = () => {
+  target.value = manualInterval.value;
+  updateEditor();
+};
 function rewardGroups(lab) {
   return lab.custom.length ? {...Bandit.groups,'自作':lab.custom.slice().reverse()} : Bandit.groups;
 }
@@ -341,6 +346,8 @@ function updateEditor() {
   get('hint').textContent = correctionHint() || (progress()
     ? '今回の '+progress()+' 問はそのまま引き継ぐで。'
     : '設定したら、次の1問からスタート！');
+  manualInterval.value = target.value || 1;
+  manualInterval.setAttribute('aria-valuetext',manualInterval.value+'問ごと');
   custom.setCustomValidity(custom.value.trim() ? '' : 'ごほうびを入力してね。');
   for (const b of get('ideas').children) b.setAttribute('aria-pressed',b.textContent===custom.value.trim());
   for (const b of get('goals').children) b.setAttribute('aria-pressed',parseInt(b.textContent,10)===target.valueAsNumber);
@@ -536,6 +543,7 @@ get('rest').onclick = get('pause-now').onclick = () => pauseStudy('rest');
 get('finish').onclick = () => pauseStudy('finished');
 
 const proposal = get('proposal');
+const interval = get('interval');
 let draft, suggestion, mood, suggestionPendingUntil;
 function refreshProposal(alternate=false) {
   const now = Date.now();
@@ -544,8 +552,17 @@ function refreshProposal(alternate=false) {
   suggestionPendingUntil = last?.rest && !last.back && now<Bandit.deadline(last) ?
     Bandit.deadline(last) : Infinity;
   suggestion = Bandit.suggest(draft,ctx,now,Math.random,alternate ? suggestion : null);
+  renderProposal();
+}
+function renderProposal() {
   setPressed(get('mood'),mood);
-  get('situation').textContent = Bandit.slots[ctx.slot]+'の提案';
+  setPressed(get('interval-mode'),draft.fixedInterval ? 1 : 0);
+  interval.value = suggestion.target;
+  interval.setAttribute('aria-valuetext',suggestion.target+'問ごと');
+  get('interval-hint').textContent = draft.fixedInterval ?
+    suggestion.target+'問ごと · 「これでいく」で次回以降も固定' :
+    '自動で'+suggestion.target+'問ごと · つまみを動かすと固定';
+  get('situation').textContent = Bandit.slots[suggestion.slot]+'の提案';
   get('strategy').textContent = suggestion.strategy;
   get('offer-count').textContent = suggestion.target+'問で';
   get('offer-prize').textContent = suggestion.name;
@@ -556,6 +573,20 @@ function refreshProposal(alternate=false) {
     progress()+'問を引き継いで、あと'+left+'問。' : '次の1問からスタート。');
   get('another').disabled = Bandit.pool(draft).length<2;
 }
+// Keep the selected reward stable while the slider passes through intermediate values.
+function fixInterval() {
+  draft.fixedInterval = interval.valueAsNumber;
+  suggestion.target = draft.fixedInterval;
+  suggestion.reason = '調子が変わっても、この間隔でごほうびを出すで。';
+  renderProposal();
+}
+interval.oninput = fixInterval;
+get('fixed').onclick = fixInterval;
+get('adaptive').onclick = () => {
+  if (!draft.fixedInterval) return;
+  draft.fixedInterval = null;
+  refreshProposal();
+};
 function renderPool() {
   const box = get('candidates');
   box.replaceChildren();
@@ -611,6 +642,7 @@ get('accept').onclick = () => {
   if (date!==day()) { checkDay(); return; }
   if (suggestionPendingUntil<=Date.now()) { refreshProposal(); return; }
   const wasEarned = earned();
+  mission.lab.fixedInterval = draft.fixedInterval;
   mission.lab.custom = draft.custom;
   mission.lab.excluded = draft.excluded;
   applyPlan(suggestion);
@@ -663,6 +695,7 @@ function renderAnalysis() {
   const plan = Bandit.suggest({...lab,epsilon:0},situation(),now);
   get('sample-count').textContent = '受け取り '+stats.total+'回';
   get('finding').textContent = describe(rows,plan);
+  get('spacing-label').textContent = lab.fixedInterval ? '固定間隔' : '推奨間隔';
   get('spacing').textContent = plan.target+'問';
   get('return-rate').textContent = percent(stats.rate);
   get('satisfaction').textContent = percent(stats.satisfaction);

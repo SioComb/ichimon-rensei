@@ -492,3 +492,23 @@ input { accent-color: var(--ice); min-height: 42px }
   #new-version { font-size: 12px; padding: 5px }
   #candidates label { font-size: 13px }
 }
+
+.interval-heading { margin-top: 14px }
+.interval-heading label { margin: 0; color: var(--ice); font-size: 15px }
+#interval-mode { margin: 0; gap: 4px }
+#interval-mode button { min-width: 52px; padding: 5px 8px }
+.interval-slider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: #c4d9fc;
+  white-space: nowrap;
+}
+.interval-slider input { margin: 0; min-width: 0; flex: 1; cursor: pointer }
+#interval-hint { display: block; color: var(--gold) }
+#editor .interval-slider { margin-bottom: 4px }
+@media (max-width: 355px) {
+  #interval-mode button { min-width: 44px; font-size: 13px }
+  .interval-heading label { font-size: 14px }
+}
